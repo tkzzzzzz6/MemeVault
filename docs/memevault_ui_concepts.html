@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MemeVault — 极简日系轻工具 3 套方案实景对比</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* Custom spring transitions & smooth scrollbars */
+    .phone-scroll::-webkit-scrollbar { display: none; }
+    .phone-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .spring-trans {
+      transition: all 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .hero-zoom-enter {
+      animation: heroZoom 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes heroZoom {
+      0% { opacity: 0; transform: scale(0.82) translateY(12px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .dock-panel {
+      transition: max-height 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+    /* Paper texture subtle grain inside phone screens */
+    .paper-bg {
+      background-color: #FAF9F6;
+      color: #1C1917;
+    }
+    .hairline {
+      border-color: rgba(28, 25, 23, 0.09);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-4 sm:p-6">
+
+  <!-- Top Header -->
+  <div class="max-w-7xl mx-auto mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-[var(--border)] pb-4">
+    <div>
+      <div class="flex items-center gap-2 text-xs text-[var(--muted-foreground)] mb-1">
+        <span class="px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)]">已锁定风格：极简日系轻工具（纯白纸感）</span>
+        <span class="px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)]">已锁定网格：4 列零文字白缝相册</span>
+      </div>
+      <h1 class="text-xl font-bold tracking-tight">3 套「顶栏 + 搜索 + 单手操作」可视化对比</h1>
+      <p class="text-xs text-[var(--muted-foreground)] mt-1">
+        你可以直接在下面三个手机屏幕里<strong class="text-[var(--foreground)]">上下滑动相册、切换分组、展开底部浮岛、点击任意表情体验「共享元素缩放」详情</strong>。
+      </p>
+    </div>
+    <div class="flex items-center gap-2 text-xs shrink-0">
+      <button onclick="resetAllPhones()" class="px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] transition cursor-pointer">
+        重置全部状态
+      </button>
+    </div>
+  </div>
+
+  <!-- Three Phone Mockups Grid -->
+  <div class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+
+    <!-- ==================== OPTION A ==================== -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-col items-center gap-3">
+      <div class="w-full flex items-start justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-bold">方案 A：大留白顶栏 + 底部胶囊搜索岛</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">推荐</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1">
+            上方大留白标题上滑自动收起；搜索、导入和去重聚在拇指区纯白浮岛，兼顾呼吸感与单手效率。
+          </p>
+        </div>
+      </div>
+
+      <!-- Phone Frame A -->
+      <div class="relative w-[310px] h-[630px] rounded-[38px] border-[6px] border-neutral-800 paper-bg overflow-hidden shadow-xl select-none flex flex-col">
+        <!-- Status bar -->
+        <div class="h-7 px-5 flex items-center justify-between text-[11px] font-medium text-stone-700 shrink-0 z-20 bg-[#FAF9F6]/90 backdrop-blur-sm">
+          <span>9:41</span>
+          <div class="w-16 h-3.5 rounded-full bg-stone-900/90"></div>
+          <span>5G 98%</span>
+        </div>
+
+        <!-- Collapsible Editorial Header A -->
+        <div id="header-a" class="px-4 pt-2 pb-1.5 shrink-0 spring-trans origin-top border-b hairline bg-[#FAF9F6]/95 backdrop-blur-md z-10">
+          <div class="flex items-baseline justify-between">
+            <div class="flex items-baseline gap-2">
+              <span class="text-[22px] font-semibold tracking-tight text-stone-900">表情册</span>
+              <span class="text-xs text-stone-400 font-mono">128</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="openToast('a', '发现 2 组 pHash 相似副本')" class="px-2 py-1 rounded-full border hairline text-xs text-stone-600 hover:bg-stone-100 cursor-pointer flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-amber-600"></span>去重
+              </button>
+              <button onclick="openToast('a', '设置：极简纸感 · 自动伪装 GIF')" class="w-7 h-7 rounded-full border hairline text-xs text-stone-600 hover:bg-stone-100 cursor-pointer flex items-center justify-center">
+                ⚙
+              </button>
+            </div>
+          </div>
+
+          <!-- Ultra-clean text-only tab bar -->
+          <div class="flex items-center gap-4 mt-2.5 overflow-x-auto phone-scroll text-xs" id="tabs-a">
+            <!-- injected by JS -->
+          </div>
+        </div>
+
+        <!-- Scrollable 4-column Tight White-Gap Grid A -->
+        <div id="scroll-a" onscroll="onScrollA(this)" class="flex-1 overflow-y-auto phone-scroll px-1 pt-1 pb-24">
+          <div id="grid-a" class="grid grid-cols-4 gap-[3px]"></div>
+        </div>
+
+        <!-- Bottom Floating Capsule Search Island (Thumb Zone) -->
+        <div class="absolute bottom-4 left-3.5 right-3.5 z-20">
+          <div class="bg-white/95 backdrop-blur-md border border-stone-200/90 shadow-[0_6px_24px_rgba(28,25,23,0.08)] rounded-full px-3 py-1.5 flex items-center gap-2">
+            <span class="text-stone-400 text-sm pl-1">⌕</span>
+            <input id="search-a" oninput="renderGrid('a')" type="text" placeholder="搜文字 / 拼音 (yls)..."
+              class="flex-1 min-w-0 bg-transparent text-xs text-stone-800 placeholder:text-stone-400 outline-none" />
+            <button onclick="clearSearch('a')" id="clear-a" class="hidden text-xs text-stone-400 px-1 cursor-pointer">✕</button>
+            <div class="w-px h-4 bg-stone-200"></div>
+            <button onclick="openToast('a', '已调起系统相册导入')" class="w-7 h-7 rounded-full bg-stone-900 text-white text-sm flex items-center justify-center shrink-0 cursor-pointer hover:bg-stone-700" title="导入">
+              +
+            </button>
+          </div>
+          <!-- Home indicator -->
+          <div class="w-24 h-1 rounded-full bg-stone-900/20 mx-auto mt-2"></div>
+        </div>
+
+        <!-- Toast & Shared Element Overlay for A -->
+        <div id="toast-a" class="hidden absolute top-10 left-1/2 -translate-x-1/2 z-30 bg-stone-900 text-white text-xs px-3 py-1.5 rounded-full shadow-lg whitespace-nowrap"></div>
+        <div id="overlay-a" class="hidden absolute inset-0 z-40"></div>
+      </div>
+
+      <div class="w-full text-xs text-[var(--muted-foreground)] grid grid-cols-2 gap-2 pt-1">
+        <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+          <span class="font-semibold text-[var(--foreground)] block">✓ 优点</span>
+          单手拇指无需够顶栏即可搜图、加图；首屏保留日系杂志感留白，一滑即收起。
+        </div>
+        <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+          <span class="font-semibold text-[var(--foreground)] block">△ 权衡</span>
+          底部最末行需要多留 76dp 滚动余量给胶囊浮岛。
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== OPTION B ==================== -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-col items-center gap-3">
+      <div class="w-full">
+        <span class="text-sm font-bold">方案 B：ReadYou 静谧顶置流</span>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">
+          所有导航与细线搜索框规整置于顶部；下半屏完全留给纯图网格，零底部遮挡，视觉最安静传统。
+        </p>
+      </div>
+
+      <!-- Phone Frame B -->
+      <div class="relative w-[310px] h-[630px] rounded-[38px] border-[6px] border-neutral-800 paper-bg overflow-hidden shadow-xl select-none flex flex-col">
+        <div class="h-7 px-5 flex items-center justify-between text-[11px] font-medium text-stone-700 shrink-0">
+          <span>9:41</span>
+          <div class="w-16 h-3.5 rounded-full bg-stone-900/90"></div>
+          <span>5G 98%</span>
+        </div>
+
+        <!-- Editorial Top + Hairline Search -->
+        <div class="px-4 pt-2 pb-2 shrink-0 border-b hairline bg-[#FAF9F6]">
+          <div class="flex items-center justify-between">
+            <span class="text-lg font-semibold tracking-tight text-stone-900">MemeVault</span>
+            <div class="flex items-center gap-2 text-xs text-stone-600">
+              <button onclick="openToast('b', '已调起相册批量导入')" class="px-2.5 py-1 rounded-full bg-stone-900 text-white cursor-pointer">+ 导入</button>
+              <button onclick="openToast('b', '发现 2 组相似副本')" class="w-7 h-7 rounded-full border hairline cursor-pointer">🧹</button>
+              <button onclick="openToast('b', '打开设置')" class="w-7 h-7 rounded-full border hairline cursor-pointer">⚙</button>
+            </div>
+          </div>
+
+          <!-- Hairline Search Input -->
+          <div class="mt-2.5 bg-white border hairline rounded-xl px-3 py-1.5 flex items-center gap-2">
+            <span class="text-stone-400 text-xs">⌕</span>
+            <input id="search-b" oninput="renderGrid('b')" type="text" placeholder="搜索文字、标签或拼音..."
+              class="flex-1 min-w-0 bg-transparent text-xs text-stone-800 placeholder:text-stone-400 outline-none" />
+            <button onclick="clearSearch('b')" id="clear-b" class="hidden text-xs text-stone-400 cursor-pointer">✕</button>
+          </div>
+
+          <!-- Text Tabs -->
+          <div class="flex items-center gap-4 mt-2.5 overflow-x-auto phone-scroll text-xs" id="tabs-b"></div>
+        </div>
+
+        <!-- Completely Unobstructed Grid -->
+        <div class="flex-1 overflow-y-auto phone-scroll px-1 pt-1 pb-6">
+          <div id="grid-b" class="grid grid-cols-4 gap-[3px]"></div>
+        </div>
+
+        <div class="absolute bottom-1.5 left-1/2 -translate-x-1/2 w-24 h-1 rounded-full bg-stone-900/20 pointer-events-none"></div>
+        <div id="toast-b" class="hidden absolute top-10 left-1/2 -translate-x-1/2 z-30 bg-stone-900 text-white text-xs px-3 py-1.5 rounded-full shadow-lg whitespace-nowrap"></div>
+        <div id="overlay-b" class="hidden absolute inset-0 z-40"></div>
+      </div>
+
+      <div class="w-full text-xs text-[var(--muted-foreground)] grid grid-cols-2 gap-2 pt-1">
+        <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+          <span class="font-semibold text-[var(--foreground)] block">✓ 优点</span>
+          下半屏没有任何悬浮遮挡物，排版克制工整，符合传统阅读/图库心智。
+        </div>
+        <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+          <span class="font-semibold text-[var(--foreground)] block">△ 权衡</span>
+          大屏手机单手握持时，拇指要够到顶部搜图/点导入会略吃力。
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== OPTION C ==================== -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-col items-center gap-3">
+      <div class="w-full">
+        <span class="text-sm font-bold">方案 C：彻底无顶栏 + 底部展开纸感 Dock</span>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">
+          砍掉整个顶栏，94% 屏幕都是纯粹表情画布；点击底部小浮岛可弹簧展开分组、搜索与全部工具。
+        </p>
+      </div>
+
+      <!-- Phone Frame C -->
+      <div class="relative w-[310px] h-[630px] rounded-[38px] border-[6px] border-neutral-800 paper-bg overflow-hidden shadow-xl select-none flex flex-col">
+        <!-- Minimal floating status bar -->
+        <div class="h-7 px-5 flex items-center justify-between text-[11px] font-medium text-stone-700 shrink-0 bg-[#FAF9F6]/85 backdrop-blur-sm z-10">
+          <span>9:41</span>
+          <div class="w-16 h-3.5 rounded-full bg-stone-900/90"></div>
+          <span>5G 98%</span>
+        </div>
+
+        <!-- Edge-to-Edge Pure Photo Canvas -->
+        <div class="flex-1 overflow-y-auto phone-scroll px-1 pt-0.5 pb-24">
+          <div id="grid-c" class="grid grid-cols-4 gap-[3px]"></div>
+        </div>
+
+        <!-- Expandable Paper Dock -->
+        <div class="absolute bottom-3.5 left-3.5 right-3.5 z-20">
+          <div class="bg-white/95 backdrop-blur-md border border-stone-200 shadow-[0_8px_28px_rgba(28,25,23,0.12)] rounded-2xl overflow-hidden">
+            <!-- Expandable Drawer inside Dock -->
+            <div id="dock-drawer-c" class="dock-panel max-h-0 opacity-0 overflow-hidden px-3">
+              <div class="pt-3 pb-2 border-b hairline flex items-center justify-between">
+                <span class="text-xs font-semibold text-stone-800">切换分类 & 工具</span>
+                <div class="flex gap-1.5 text-xs">
+                  <button onclick="openToast('c', '发现 2 组相似副本')" class="px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 cursor-pointer">去重</button>
+                  <button onclick="openToast('c', '已调起导入')" class="px-2 py-0.5 rounded-md bg-stone-900 text-white cursor-pointer">+ 导入</button>
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-1.5 py-2.5 text-xs" id="tabs-c"></div>
+            </div>
+
+            <!-- Compact Dock Bar -->
+            <div class="px-3 py-2 flex items-center gap-2">
+              <button onclick="toggleDockC()" id="dock-btn-c" class="px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-medium text-stone-800 shrink-0 cursor-pointer flex items-center gap-1">
+                <span id="dock-label-c">全部</span>
+                <span class="text-stone-400">▴</span>
+              </button>
+              <input id="search-c" oninput="renderGrid('c')" type="text" placeholder="搜索表情..."
+                class="flex-1 min-w-0 bg-transparent text-xs text-stone-800 placeholder:text-stone-400 outline-none" />
+              <button onclick="clearSearch('c')" id="clear-c" class="hidden text-xs text-stone-400 cursor-pointer">✕</button>
+              <button onclick="openToast('c', '已调起系统相册')" class="w-7 h-7 rounded-xl bg-stone-900 text-white text-sm flex items-center justify-center shrink-0 cursor-pointer">+</button>
+            </div>
+          </div>
+          <div class="w-24 h-1 rounded-full bg-stone-900/20 mx-auto mt-2"></div>
+        </div>
+
+        <div id="toast-c" class="hidden absolute top-10 left-1/2 -translate-x-1/2 z-30 bg-stone-900 text-white text-xs px-3 py-1.5 rounded-full shadow-lg whitespace-nowrap"></div>
+        <div id="overlay-c" class="hidden absolute inset-0 z-40"></div>
+      </div>
+
+      <div class="w-full text-xs text-[var(--muted-foreground)] grid grid-cols-2 gap-2 pt-1">
+        <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+          <span class="font-semibold text-[var(--foreground)] block">✓ 优点</span>
+          单屏纯图面积最大，极简感最强，全操作都在底部一手掌握。
+        </div>
+        <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+          <span class="font-semibold text-[var(--foreground)] block">△ 权衡</span>
+          缺少顶栏品牌锚点，新用户需要点一次底栏才知道分组在哪里。
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // Curated clean Japanese-minimalist illustrated meme dataset
+    const MEMES = [
+      { id: 1, title: "已老实 求放过", py: "ylsqfg", cat: "常用", gif: false, bg: "#F4F1EA", fg: "#292524", badge: "#D97706", face: "( ´•︵•` )", top: "已老实", sub: "求放过" },
+      { id: 2, title: "正在思考...", py: "zzsk", cat: "常用", gif: true, bg: "#EEF2F6", fg: "#1E293B", badge: "#0284C7", face: "(・_・?)", top: "正在思考", sub: "稍等一下" },
+      { id: 3, title: "收到 马上安排", py: "sdmsap", cat: "工作", gif: false, bg: "#ECF3EE", fg: "#14532D", badge: "#059669", face: "(•̀ᴗ•́)و", top: "收到！", sub: "马上安排" },
+      { id: 4, title: "猫猫震惊", py: "mmzj", cat: "萌宠", gif: false, bg: "#F5EFF7", fg: "#4A1D66", badge: "#9333EA", face: "(=ﾟДﾟ=)", top: "猫猫震惊", sub: "真的假的" },
+      { id: 5, title: "下班啦", py: "xbl", cat: "常用", gif: true, bg: "#FDF3EC", fg: "#7C2D12", badge: "#EA580C", face: "ヽ(✿ﾟ▽ﾟ)ノ", top: "下班啦", sub: "明天再说" },
+      { id: 6, title: "谢谢老板", py: "xxlb", cat: "工作", gif: false, bg: "#FEF9EC", fg: "#713F12", badge: "#CA8A04", face: "(ﾉ◕ヮ◕)ﾉ*", top: "谢谢老板", sub: "大气！" },
+      { id: 7, title: "困到模糊", py: "kdmh", cat: "萌宠", gif: true, bg: "#EFF3F8", fg: "#1E3A5F", badge: "#2563EB", face: "(￣o￣) . z Z", top: "困到模糊", sub: "先睡了" },
+      { id: 8, title: "我太难了", py: "wtnl", cat: "常用", gif: false, bg: "#F5F5F4", fg: "#44403C", badge: "#57534E", face: "(╥﹏╥)", top: "我太难了", sub: "抱抱自己" },
+      { id: 9, title: "点赞 厉害", py: "dzlh", cat: "工作", gif: false, bg: "#EDF7F5", fg: "#115E59", badge: "#0D9488", face: "(๑•̀ㅂ•́)و✧", top: "太强了", sub: "瑞思拜" },
+      { id: 10, title: "暗中观察", py: "azgc", cat: "萌宠", gif: true, bg: "#F8F0F2", fg: "#881337", badge: "#E11D48", face: "|ω･)و ̑̑", top: "暗中观察", sub: "发生啥了" },
+      { id: 11, title: "摸鱼中", py: "myz", cat: "工作", gif: false, bg: "#EDF4FA", fg: "#0C4A6E", badge: "#0369A1", face: "～(￣▽￣～)", top: "摸鱼中", sub: "勿扰" },
+      { id: 12, title: "好耶！", py: "hy", cat: "常用", gif: true, bg: "#F4F6EC", fg: "#365314", badge: "#65A30D", face: "٩(ˊᗜˋ*)و", top: "好耶！", sub: "冲冲冲" },
+      { id: 13, title: "沉默是金", py: "cmsj", cat: "常用", gif: false, bg: "#F3F4F6", fg: "#374151", badge: "#4B5563", face: "( ˘•ω•˘ )", top: "……", sub: "缓缓打出一个问号" },
+      { id: 14, title: "猫猫贴贴", py: "mmtt", cat: "萌宠", gif: false, bg: "#FDF0F4", fg: "#831843", badge: "#DB2777", face: "(*ฅ́˘ฅ̀*)♡", top: "贴贴", sub: "好可爱" },
+      { id: 15, title: "加班哭泣", py: "jbqq", cat: "工作", gif: false, bg: "#F2F1F6", fg: "#312E81", badge: "#4F46E5", face: "(;´༎ຶД༎ຶ`)", top: "还在改", sub: "马上好" },
+      { id: 16, title: "干杯庆祝", py: "gbqz", cat: "常用", gif: true, bg: "#FEF5ED", fg: "#9A3412", badge: "#EA580C", face: "( ^_^)／＼(^_^ )", top: "干杯", sub: "辛苦啦" },
+      { id: 17, title: "略略略", py: "lll", cat: "萌宠", gif: false, bg: "#EFF7F1", fg: "#166534", badge: "#16A34A", face: "(😜)", top: "略略略", sub: "抓不到我" },
+      { id: 18, title: "尊嘟假嘟", py: "zdjd", cat: "常用", gif: false, bg: "#F5F2EB", fg: "#451A03", badge: "#B45309", face: "(・◇・)？", top: "尊嘟假嘟", sub: "不敢相信" },
+      { id: 19, title: "一键三连", py: "yjsl", cat: "工作", gif: false, bg: "#EDF5F9", fg: "#164E63", badge: "#0891B2", face: "(👍≧▽≦)👍", top: "一键三连", sub: "拿走了" },
+      { id: 20, title: "撤回一条消息", py: "ch", cat: "常用", gif: false, bg: "#F6F5F3", fg: "#292524", badge: "#78716C", face: "(；￣Д￣)", top: "当作没看见", sub: "咻——" }
+    ];
+
+    const CATS = ["全部", "⭐ 收藏", "常用", "工作", "萌宠", "动图"];
+    const state = { a: "全部", b: "全部", c: "全部" };
+    let dockOpenC = false;
+
+    function memeSvg(m) {
+      return `
+        <div class="w-full h-full flex flex-col items-center justify-center p-1.5 relative overflow-hidden" style="background:${m.bg}; color:${m.fg};">
+          <div class="text-[10px] font-bold tracking-tight leading-tight text-center truncate w-full" style="color:${m.badge}">${m.top}</div>
+          <div class="text-[11px] font-mono my-0.5 text-center leading-none">${m.face}</div>
+          <div class="text-[9px] text-stone-600 leading-tight text-center truncate w-full">${m.sub}</div>
+          ${m.gif ? `<span class="absolute bottom-1 left-1 px-1 py-[1px] rounded-[4px] bg-white/85 border border-stone-300/60 text-[8px] font-semibold tracking-wider text-stone-700 leading-none">GIF</span>` : ""}
+        </div>
+      `;
+    }
+
+    function renderTabs(key) {
+      const el = document.getElementById("tabs-" + key);
+      if (!el) return;
+      if (key === "c") {
+        el.innerHTML = CATS.map(cat => {
+          const active = state[key] === cat;
+          return `<button onclick="setCat('${key}','${cat}')" class="px-2.5 py-1 rounded-lg cursor-pointer transition ${active ? "bg-stone-900 text-white font-medium" : "bg-stone-100 text-stone-600 hover:bg-stone-200"}">${cat}</button>`;
+        }).join("");
+      } else {
+        el.innerHTML = CATS.map(cat => {
+          const active = state[key] === cat;
+          return `<button onclick="setCat('${key}','${cat}')" class="pb-1.5 whitespace-nowrap cursor-pointer transition border-b-2 ${active ? "border-stone-900 text-stone-900 font-semibold" : "border-transparent text-stone-400 hover:text-stone-700"}">${cat}</button>`;
+        }).join("");
+      }
+    }
+
+    function setCat(key, cat) {
+      state[key] = cat;
+      if (key === "c") {
+        document.getElementById("dock-label-c").textContent = cat;
+        toggleDockC(false);
+      }
+      renderTabs(key);
+      renderGrid(key);
+    }
+
+    function renderGrid(key) {
+      const q = (document.getElementById("search-" + key)?.value || "").trim().toLowerCase();
+      const clr = document.getElementById("clear-" + key);
+      if (clr) clr.classList.toggle("hidden", q.length === 0);
+
+      const cat = state[key];
+      const filtered = MEMES.filter(m => {
+        if (cat === "动图" && !m.gif) return false;
+        if (cat === "⭐ 收藏" && m.id % 2 !== 1) return false;
+        if (["常用", "工作", "萌宠"].includes(cat) && m.cat !== cat) return false;
+        if (q && !m.title.toLowerCase().includes(q) && !m.py.includes(q)) return false;
+        return true;
+      });
+
+      const grid = document.getElementById("grid-" + key);
+      if (filtered.length === 0) {
+        grid.innerHTML = `<div class="col-span-4 py-16 text-center text-xs text-stone-400">未找到匹配的表情</div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(m => `
+        <button onclick="openDetail('${key}', ${m.id})" class="aspect-square w-full overflow-hidden rounded-[4px] relative group cursor-pointer focus:outline-none active:scale-95 transition-transform duration-150">
+          ${memeSvg(m)}
+        </button>
+      `).join("");
+    }
+
+    function clearSearch(key) {
+      const inp = document.getElementById("search-" + key);
+      if (inp) inp.value = "";
+      renderGrid(key);
+    }
+
+    function onScrollA(el) {
+      const header = document.getElementById("header-a");
+      if (el.scrollTop > 32) {
+        header.style.paddingTop = "2px";
+        header.querySelector(".flex.items-baseline").style.display = "none";
+      } else {
+        header.style.paddingTop = "8px";
+        header.querySelector(".flex.items-baseline").style.display = "flex";
+      }
+    }
+
+    function toggleDockC(forceState) {
+      dockOpenC = typeof forceState === "boolean" ? forceState : !dockOpenC;
+      const drawer = document.getElementById("dock-drawer-c");
+      if (dockOpenC) {
+        drawer.style.maxHeight = "180px";
+        drawer.style.opacity = "1";
+      } else {
+        drawer.style.maxHeight = "0px";
+        drawer.style.opacity = "0";
+      }
+    }
+
+    function openDetail(key, id) {
+      const m = MEMES.find(x => x.id === id);
+      if (!m) return;
+      const ov = document.getElementById("overlay-" + key);
+      ov.classList.remove("hidden");
+      ov.innerHTML = `
+        <div onclick="closeDetail('${key}')" class="w-full h-full bg-[#FAF9F6]/92 backdrop-blur-md flex flex-col justify-between p-4 hero-zoom-enter">
+          <div class="flex items-center justify-between pt-3">
+            <button onclick="closeDetail('${key}')" class="px-2.5 py-1 rounded-full border hairline bg-white text-xs text-stone-700 cursor-pointer">← 返回</button>
+            <span class="text-xs text-stone-400 font-mono">${m.gif ? "GIF · 36KB" : "PNG · 24KB"}</span>
+            <button onclick="event.stopPropagation(); openToast('${key}', '已加入⭐收藏')" class="w-8 h-8 rounded-full border hairline bg-white text-xs cursor-pointer">☆</button>
+          </div>
+
+          <div onclick="event.stopPropagation()" class="w-full aspect-square max-w-[230px] mx-auto rounded-2xl overflow-hidden border hairline shadow-[0_14px_40px_rgba(28,25,23,0.1)]">
+            <div class="w-full h-full flex flex-col items-center justify-center p-4" style="background:${m.bg}; color:${m.fg};">
+              <div class="text-2xl font-bold mb-2" style="color:${m.badge}">${m.top}</div>
+              <div class="text-xl font-mono my-2">${m.face}</div>
+              <div class="text-sm text-stone-600 mt-1">${m.sub}</div>
+            </div>
+          </div>
+
+          <div onclick="event.stopPropagation()" class="space-y-2.5 pb-3">
+            <div class="bg-white border hairline rounded-xl p-2.5 text-xs">
+              <div class="text-stone-400 mb-0.5">离线 OCR 识别 · 拼音索引 (${m.py})</div>
+              <div class="text-stone-800 font-medium">${m.title}</div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="openToast('${key}', '⚡ 已推至相册最新，切回微信/QQ秒发'); closeDetail('${key}')" class="py-2.5 rounded-xl bg-stone-900 text-white text-xs font-semibold cursor-pointer">
+                ⚡ 气泡秒发
+              </button>
+              <button onclick="openToast('${key}', '已打开系统分享面板'); closeDetail('${key}')" class="py-2.5 rounded-xl bg-white border hairline text-stone-800 text-xs font-semibold cursor-pointer">
+                系统分享
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function closeDetail(key) {
+      const ov = document.getElementById("overlay-" + key);
+      ov.classList.add("hidden");
+      ov.innerHTML = "";
+    }
+
+    function openToast(key, msg) {
+      const t = document.getElementById("toast-" + key);
+      t.textContent = msg;
+      t.classList.remove("hidden");
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.add("hidden"), 2200);
+    }
+
+    function resetAllPhones() {
+      ["a", "b", "c"].forEach(k => {
+        state[k] = "全部";
+        clearSearch(k);
+        closeDetail(k);
+        renderTabs(k);
+        renderGrid(k);
+      });
+      document.getElementById("scroll-a").scrollTop = 0;
+      onScrollA(document.getElementById("scroll-a"));
+      toggleDockC(false);
+    }
+
+    ["a", "b", "c"].forEach(k => {
+      renderTabs(k);
+      renderGrid(k);
+    });
+  </script>
+</body>
+</html>

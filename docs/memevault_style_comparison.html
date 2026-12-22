@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MemeVault — 4 套视觉风格实景并排对比</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .phone-scroll::-webkit-scrollbar { display: none; }
+    .phone-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+    .tnum { font-variant-numeric: tabular-nums; }
+
+    .spring-trans {
+      transition: all 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes heroZoom {
+      0% { opacity: 0; transform: scale(0.84) translateY(14px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .hero-zoom-enter {
+      animation: heroZoom 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes stampPop {
+      0% { transform: translate(-50%, 6px) scale(1.18) rotate(-4deg); opacity: 0; }
+      40% { transform: translate(-50%, 0) scale(0.96) rotate(-1.5deg); opacity: 1; }
+      100% { transform: translate(-50%, 0) scale(1) rotate(-1.5deg); opacity: 1; }
+    }
+    .stamp-pop {
+      animation: stampPop 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes gifPulse {
+      0%, 100% { transform: translateY(0px) scale(1); }
+      50% { transform: translateY(-2px) scale(1.03); }
+    }
+    .gif-bob {
+      animation: gifPulse 1.8s ease-in-out infinite;
+    }
+
+    /* Style 4 subtle dot-grid paper background */
+    .dot-grid-light {
+      background-color: #FDFBF5;
+      background-image: radial-gradient(rgba(43, 33, 24, 0.11) 1px, transparent 1px);
+      background-size: 14px 14px;
+    }
+    .dot-grid-dark {
+      background-color: #1A1715;
+      background-image: radial-gradient(rgba(255, 245, 232, 0.08) 1px, transparent 1px);
+      background-size: 14px 14px;
+    }
+
+    /* Subtle checkerboard for transparent PNG preview in detail */
+    .alpha-checker-light {
+      background-color: #F4F4F5;
+      background-image:
+        linear-gradient(45deg, #E4E4E7 25%, transparent 25%),
+        linear-gradient(-45deg, #E4E4E7 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #E4E4E7 75%),
+        linear-gradient(-45deg, transparent 75%, #E4E4E7 75%);
+      background-size: 14px 14px;
+      background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+    }
+    .alpha-checker-dark {
+      background-color: #242426;
+      background-image:
+        linear-gradient(45deg, #2E2E32 25%, transparent 25%),
+        linear-gradient(-45deg, #2E2E32 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #2E2E32 75%),
+        linear-gradient(-45deg, transparent 75%, #2E2E32 75%);
+      background-size: 14px 14px;
+      background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+    }
+
+    /* Tactile sticker micro-tilt */
+    .sticker-tile:nth-child(3n+1) { transform: rotate(-0.8deg); }
+    .sticker-tile:nth-child(3n+2) { transform: rotate(0.7deg); }
+    .sticker-tile:nth-child(3n)   { transform: rotate(-0.4deg); }
+    .sticker-tile:hover { transform: rotate(0deg) scale(1.03); z-index: 5; }
+    .sticker-tile:active { transform: rotate(0deg) scale(0.93); }
+
+    /* Force 4-column side-by-side comparison rail */
+    .layout-4col {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(294px, 1fr));
+      gap: 16px;
+      min-width: 1224px;
+    }
+    .layout-2col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(336px, 1fr));
+      gap: 20px;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-4 sm:p-6">
+
+  <!-- Header & Global Controls -->
+  <header class="max-w-[1620px] mx-auto mb-5 space-y-4">
+    <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-3 border-b border-[var(--border)] pb-4">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)] mb-1.5">
+          <span class="px-2.5 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)]">MemeVault UI 风格实验室</span>
+          <span class="px-2.5 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)]">4 套风格实景交互对比</span>
+          <span class="px-2.5 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)]">含透明黑线图 &amp; 宽幅字幕图测试</span>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-bold tracking-tight">4 套视觉风格并排对比：纸感 · 暗房 · M3 动态取色 · 轻手账</h1>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1 leading-relaxed">
+          所有手机屏幕均可<strong class="text-[var(--foreground)]">实时滑动、搜拼音（如 yls / mm / sd）、切分类、点击表情体验缩放详情与秒发反馈</strong>。上方全局开关可一键同步对比日/夜间、裁切方式与角标密度。
+        </p>
+      </div>
+
+      <!-- View Density Toggle -->
+      <div class="flex items-center gap-2 text-xs shrink-0">
+        <div class="inline-flex rounded-xl p-1 bg-[var(--card)] border border-[var(--border)]">
+          <button id="btn-layout-4" onclick="setLayoutMode('4col')" class="px-2.5 py-1 rounded-lg font-medium cursor-pointer transition">4 列并排</button>
+          <button id="btn-layout-2" onclick="setLayoutMode('2col')" class="px-2.5 py-1 rounded-lg font-medium cursor-pointer transition">自适应网格</button>
+        </div>
+        <button onclick="resetAll()" class="px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer transition">
+          重置状态
+        </button>
+      </div>
+    </div>
+
+    <!-- Synchronized Experiment Control Strip -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3 flex flex-wrap items-center gap-x-5 gap-y-3 text-xs">
+      <!-- Global Light/Dark -->
+      <div class="flex items-center gap-2">
+        <span class="text-[var(--muted-foreground)] font-medium">全部明暗：</span>
+        <div class="inline-flex rounded-lg p-0.5 bg-[var(--background)] border border-[var(--border)]">
+          <button id="g-mode-native" onclick="setGlobalMode('native')" class="px-2.5 py-1 rounded-md cursor-pointer transition">各自招牌色</button>
+          <button id="g-mode-light" onclick="setGlobalMode('light')" class="px-2.5 py-1 rounded-md cursor-pointer transition">全浅色</button>
+          <button id="g-mode-dark" onclick="setGlobalMode('dark')" class="px-2.5 py-1 rounded-md cursor-pointer transition">全暗色</button>
+        </div>
+      </div>
+
+      <!-- Crop vs Fit -->
+      <div class="flex items-center gap-2">
+        <span class="text-[var(--muted-foreground)] font-medium">网格构图：</span>
+        <div class="inline-flex rounded-lg p-0.5 bg-[var(--background)] border border-[var(--border)]">
+          <button id="g-fit-crop" onclick="setFitMode('crop')" class="px-2.5 py-1 rounded-md cursor-pointer transition">满铺裁切</button>
+          <button id="g-fit-contain" onclick="setFitMode('contain')" class="px-2.5 py-1 rounded-md cursor-pointer transition">完整留白 (不裁字幕)</button>
+        </div>
+      </div>
+
+      <!-- Clean vs Legacy Badges -->
+      <div class="flex items-center gap-2">
+        <span class="text-[var(--muted-foreground)] font-medium">网格角标：</span>
+        <div class="inline-flex rounded-lg p-0.5 bg-[var(--background)] border border-[var(--border)]">
+          <button id="g-chrome-clean" onclick="setChromeMode('clean')" class="px-2.5 py-1 rounded-md cursor-pointer transition">纯净零文字 (推荐)</button>
+          <button id="g-chrome-legacy" onclick="setChromeMode('legacy')" class="px-2.5 py-1 rounded-md cursor-pointer transition">旧版文字+三色标</button>
+        </div>
+      </div>
+
+      <!-- Sync Search Shortcut -->
+      <div class="flex items-center gap-2 ml-auto min-w-[200px]">
+        <span class="text-[var(--muted-foreground)] shrink-0">同步搜词：</span>
+        <div class="flex items-center gap-1 bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1 flex-1">
+          <input id="global-search" oninput="syncGlobalSearch(this.value)" type="text" placeholder="试试 yls / mm / 透明..."
+            class="bg-transparent outline-none text-xs w-full min-w-0 text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]" />
+          <button id="global-search-clear" onclick="syncGlobalSearch('')" class="hidden text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer px-1">✕</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 4-Style Side-by-Side Stage -->
+  <main class="max-w-[1620px] mx-auto overflow-x-auto pb-2">
+    <div id="phones-container" class="layout-4col">
+
+      <!-- ==================== STYLE 1: PAPER MINIMALIST ==================== -->
+      <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-col items-center gap-3">
+        <div class="w-full space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-sm font-bold truncate">01 极简日系纸感</span>
+              <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] font-medium shrink-0">综合推荐</span>
+            </div>
+            <button id="toggle-theme-paper" onclick="togglePhoneTheme('paper')" class="px-2 py-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs cursor-pointer shrink-0 hover:border-[var(--primary)] transition">
+              浅色
+            </button>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            暖纸白 <code class="font-mono">#FAF9F6</code> + 暖炭黑 <code class="font-mono">#141311</code>，1px 极细线与底部胶囊搜索岛；安静压得住杂乱表情。
+          </p>
+        </div>
+
+        <!-- Phone 1 -->
+        <div id="phone-paper" class="relative w-[300px] h-[618px] rounded-[38px] border-[6px] border-neutral-800 overflow-hidden shadow-xl select-none flex flex-col spring-trans"></div>
+
+        <!-- Swatches & Tradeoffs -->
+        <div class="w-full space-y-2 text-xs">
+          <div id="swatches-paper" class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)]"></div>
+          <div class="grid grid-cols-2 gap-2 text-[var(--muted-foreground)]">
+            <div class="p-2 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <span class="font-semibold text-[var(--foreground)] block mb-0.5">✓ 优势</span>
+              辨识度最高、久看不累；暖炭黑暗色彻底告别冷蓝灰。
+            </div>
+            <div class="p-2 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <span class="font-semibold text-[var(--foreground)] block mb-0.5">△ 注意</span>
+              极简风依赖精细间距、等宽数字与细线对比度。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== STYLE 2: OLED GALLERY DARK ==================== -->
+      <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-col items-center gap-3">
+        <div class="w-full space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-sm font-bold truncate">02 纯净暗房相册</span>
+              <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] shrink-0">夜间最优</span>
+            </div>
+            <button id="toggle-theme-gallery" onclick="togglePhoneTheme('gallery')" class="px-2 py-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs cursor-pointer shrink-0 hover:border-[var(--primary)] transition">
+              暗房
+            </button>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            零色偏 OLED 纯黑 <code class="font-mono">#060606</code> + 液态磨砂浮岛，表情包像挂在暗墙上发光；透明黑字图自动垫柔和灰底。
+          </p>
+        </div>
+
+        <!-- Phone 2 -->
+        <div id="phone-gallery" class="relative w-[300px] h-[618px] rounded-[38px] border-[6px] border-neutral-800 overflow-hidden shadow-xl select-none flex flex-col spring-trans"></div>
+
+        <div class="w-full space-y-2 text-xs">
+          <div id="swatches-gallery" class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)]"></div>
+          <div class="grid grid-cols-2 gap-2 text-[var(--muted-foreground)]">
+            <div class="p-2 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <span class="font-semibold text-[var(--foreground)] block mb-0.5">✓ 优势</span>
+              晚上聊天切过来零眩光；满屏暗房沉浸感极强。
+            </div>
+            <div class="p-2 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <span class="font-semibold text-[var(--foreground)] block mb-0.5">△ 注意</span>
+              需为黑线透明 PNG 垫柔和中性底，否则易隐身。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== STYLE 3: MATERIAL 3 EXPRESSIVE ==================== -->
+      <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-col items-center gap-3">
+        <div class="w-full space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-sm font-bold truncate">03 Material 3 动态取色</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <!-- Dynamic wallpaper seed dots -->
+              <div class="flex items-center gap-1 px-1.5 py-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)]" title="切换壁纸动态取色种子">
+                <button onclick="setM3Seed('sage')" id="seed-sage" class="w-3.5 h-3.5 rounded-full cursor-pointer transition" style="background:#4C6652" title="鼠尾草绿"></button>
+                <button onclick="setM3Seed('indigo')" id="seed-indigo" class="w-3.5 h-3.5 rounded-full cursor-pointer transition" style="background:#4F5D95" title="暮光靛蓝"></button>
+                <button onclick="setM3Seed('terracotta')" id="seed-terracotta" class="w-3.5 h-3.5 rounded-full cursor-pointer transition" style="background:#9C4F38" title="暖陶橘"></button>
+                <button onclick="setM3Seed('rose')" id="seed-rose" class="w-3.5 h-3.5 rounded-full cursor-pointer transition" style="background:#8E4A62" title="柔雾樱"></button>
+              </div>
+              <button id="toggle-theme-m3" onclick="togglePhoneTheme('m3')" class="px-2 py-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs cursor-pointer hover:border-[var(--primary)] transition">
+                浅色
+              </button>
+            </div>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            原生 Android 15/16 壁纸动态取色 + Expressive 浮动胶囊工具栏 + 独立 Squircle 按钮（点上方圆点实时换色）。
+          </p>
+        </div>
+
+        <!-- Phone 3 -->
+        <div id="phone-m3" class="relative w-[300px] h-[618px] rounded-[38px] border-[6px] border-neutral-800 overflow-hidden shadow-xl select-none flex flex-col spring-trans"></div>
+
+        <div class="w-full space-y-2 text-xs">
+          <div id="swatches-m3" class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)]"></div>
+          <div class="grid grid-cols-2 gap-2 text-[var(--muted-foreground)]">
+            <div class="p-2 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <span class="font-semibold text-[var(--foreground)] block mb-0.5">✓ 优势</span>
+              与系统浑然一体，Compose M3 原生支持度最好。
+            </div>
+            <div class="p-2 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <span class="font-semibold text-[var(--foreground)] block mb-0.5">△ 注意</span>
+              大圆角和较宽间距让单屏露出张数略少于紧排相册。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== STYLE 4: TACTILE STICKER BOOK ==================== -->
+      <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-col items-center gap-3">
+        <div class="w-full space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-sm font-bold truncate">04 轻贴纸手账风</span>
+              <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] shrink-0">趣味手感</span>
+            </div>
+            <button id="toggle-theme-sticker" onclick="togglePhoneTheme('sticker')" class="px-2 py-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs cursor-pointer shrink-0 hover:border-[var(--primary)] transition">
+              浅色
+            </button>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            奶油点阵手账底 + 2px 白边微倾贴纸 + 暖柿红点缀 + 秒发印章弹跳，最贴合“收集贴纸 &amp; 斗图”的乐趣。
+          </p>
+        </div>
+
+        <!-- Phone 4 -->
+        <div id="phone-sticker" class="relative w-[300px] h-[618px] rounded-[38px] border-[6px] border-neutral-800 overflow-hidden shadow-xl select-none flex flex-col spring-trans"></div>
+
+        <div class="w-full space-y-2 text-xs">
+          <div id="swatches-sticker" class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-[var(--background)] border border-[var(--border)]"></div>
+          <div class="grid grid-cols-2 gap-2 text-[var(--muted-foreground)]">
+            <div class="p-2 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <span class="font-semibold text-[var(--foreground)] block mb-0.5">✓ 优势</span>
+              最有“表情包软件”的灵魂与交互温度，记忆点极强。
+            </div>
+            <div class="p-2 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <span class="font-semibold text-[var(--foreground)] block mb-0.5">△ 注意</span>
+              装饰度必须克制，白边和微倾角度过大容易显杂乱。
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Quick Decision Matrix -->
+  <section class="max-w-[1620px] mx-auto mt-5 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 overflow-x-auto">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <h2 class="text-sm font-bold">4 套风格关键维度速览</h2>
+      <span class="text-xs text-[var(--muted-foreground)]">提示：切一下顶部的「网格构图」和「网格角标」，重点看第 3 张宽幅字幕图和第 5 张透明黑线图的差异</span>
+    </div>
+    <table class="w-full text-xs text-left border-collapse min-w-[700px]">
+      <thead>
+        <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+          <th class="py-2 pr-4 font-medium">风格方案</th>
+          <th class="py-2 px-3 font-medium">视觉噪音控制</th>
+          <th class="py-2 px-3 font-medium">夜间斗图舒适度</th>
+          <th class="py-2 px-3 font-medium">产品辨识度</th>
+          <th class="py-2 px-3 font-medium">Compose 落地成本</th>
+          <th class="py-2 pl-3 font-medium">最适合的目标感受</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-[var(--border)]">
+        <tr>
+          <td class="py-2.5 pr-4 font-semibold">01 极简日系纸感</td>
+          <td class="py-2.5 px-3">★★★★★</td>
+          <td class="py-2.5 px-3">★★★★☆（暖炭黑暗色）</td>
+          <td class="py-2.5 px-3">★★★★★</td>
+          <td class="py-2.5 px-3">低–中（自定义色板+排版）</td>
+          <td class="py-2.5 pl-3 text-[var(--muted-foreground)]">像 ReadYou / 实体画册一样耐看的精品独立 App</td>
+        </tr>
+        <tr>
+          <td class="py-2.5 pr-4 font-semibold">02 纯净暗房相册</td>
+          <td class="py-2.5 px-3">★★★★★</td>
+          <td class="py-2.5 px-3">★★★★★（OLED 纯黑）</td>
+          <td class="py-2.5 px-3">★★★☆☆</td>
+          <td class="py-2.5 px-3">低（极简中性灰+磨砂）</td>
+          <td class="py-2.5 pl-3 text-[var(--muted-foreground)]">像系统相册 / Eagle 一样极致克制的纯效率工具</td>
+        </tr>
+        <tr>
+          <td class="py-2.5 pr-4 font-semibold">03 Material 3 动态取色</td>
+          <td class="py-2.5 px-3">★★★★☆</td>
+          <td class="py-2.5 px-3">★★★★☆（系统色阶）</td>
+          <td class="py-2.5 px-3">★★★☆☆</td>
+          <td class="py-2.5 px-3">最低（贴合 M3 原生组件）</td>
+          <td class="py-2.5 pl-3 text-[var(--muted-foreground)]">原生 Pixel / Android 旗舰机浑然一体的顺滑感</td>
+        </tr>
+        <tr>
+          <td class="py-2.5 pr-4 font-semibold">04 轻贴纸手账风</td>
+          <td class="py-2.5 px-3">★★★☆☆（需克制）</td>
+          <td class="py-2.5 px-3">★★★★☆（深可可暖暗）</td>
+          <td class="py-2.5 px-3">★★★★★</td>
+          <td class="py-2.5 px-3">中（点阵底+微动效+印章）</td>
+          <td class="py-2.5 pl-3 text-[var(--muted-foreground)]">轻松好玩、每次发图都有“贴一张贴纸”的愉悦感</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <script>
+    // ==================== REALISTIC MEME DATASET ====================
+    // Includes classic white-bg Panda-head, wide subtitle meme, transparent black-ink doodle, pastel cat, GIF animated, etc.
+    const MEMES = [
+      {
+        id: 1, title: "已老实 求放过", py: "ylsqfg", cat: "常用", gif: false, fav: true,
+        tags: "认怂 乖巧 熊猫头", kind: "panda", ratio: "1:1", size: "28 KB", fmt: "PNG",
+        bg: "#FFFFFF", fg: "#1C1917", top: "已老实", sub: "求放过", face: "panda_shy"
+      },
+      {
+        id: 2, title: "正在思考...", py: "zzsk", cat: "常用", gif: true, fav: false,
+        tags: "发呆 加载中 动图", kind: "pastel", ratio: "1:1", size: "142 KB", fmt: "GIF",
+        bg: "#E8F1FA", fg: "#1E3A5F", accent: "#2563EB", top: "大脑加载中", sub: "99%...", face: "cat_think"
+      },
+      {
+        id: 3, title: "收到 马上安排！绝不拖延", py: "sdmsap", cat: "工作", gif: false, fav: true,
+        tags: "打工 收到 宽幅字幕", kind: "wide", ratio: "16:10", size: "46 KB", fmt: "JPG",
+        bg: "#1F2937", fg: "#F9FAFB", accent: "#34D399", top: "收到！", sub: "马上安排 绝不拖延", face: "wide_salute"
+      },
+      {
+        id: 4, title: "猫猫震惊", py: "mmzj", cat: "萌宠", gif: false, fav: true,
+        tags: "猫 震惊 真的假的", kind: "pastel", ratio: "1:1", size: "52 KB", fmt: "WEBP",
+        bg: "#F6ECF8", fg: "#4A1D66", accent: "#9333EA", top: "猫猫震惊", sub: "真的假的?!", face: "cat_shock"
+      },
+      {
+        id: 5, title: "透明黑线：缓缓打出问号", py: "tmhxwh", cat: "常用", gif: false, fav: false,
+        tags: "透明底 简笔画 问号", kind: "transparent", ratio: "1:1", size: "18 KB", fmt: "PNG",
+        bg: "transparent", fg: "#18181B", top: "？", sub: "透明黑线图", face: "doodle_q"
+      },
+      {
+        id: 6, title: "下班啦 明天再说", py: "xblmtzs", cat: "工作", gif: true, fav: true,
+        tags: "下班 开心 跑路", kind: "pastel", ratio: "1:1", size: "210 KB", fmt: "GIF",
+        bg: "#FFF1E6", fg: "#7C2D12", accent: "#EA580C", top: "下班啦!", sub: "溜了溜了", face: "happy_run"
+      },
+      {
+        id: 7, title: "谢谢老板 大气！", py: "xxlbdq", cat: "工作", gif: false, fav: false,
+        tags: "红包 感谢 熊猫头", kind: "panda", ratio: "1:1", size: "31 KB", fmt: "JPG",
+        bg: "#FFFDF5", fg: "#1C1917", top: "谢谢老板", sub: "老板大气!", face: "panda_thumbs"
+      },
+      {
+        id: 8, title: "困到模糊 先睡了", py: "kdmhxsl", cat: "萌宠", gif: true, fav: false,
+        tags: "晚安 睡觉 猫猫", kind: "pastel", ratio: "1:1", size: "168 KB", fmt: "GIF",
+        bg: "#EAF2F8", fg: "#1B3B5A", accent: "#0284C7", top: "困到模糊", sub: "Zzz...", face: "cat_sleep"
+      },
+      {
+        id: 9, title: "暗中观察 发生啥了", py: "azgcfssl", cat: "萌宠", gif: true, fav: false,
+        tags: "吃瓜 偷看", kind: "pastel", ratio: "1:1", size: "124 KB", fmt: "GIF",
+        bg: "#FBEFF2", fg: "#831843", accent: "#E11D48", top: "暗中观察", sub: "发生啥了", face: "peek"
+      },
+      {
+        id: 10, title: "摸鱼中 勿扰", py: "myzwr", cat: "工作", gif: false, fav: false,
+        tags: "摸鱼 带薪", kind: "pastel", ratio: "1:1", size: "39 KB", fmt: "PNG",
+        bg: "#E9F5F2", fg: "#134E4A", accent: "#0D9488", top: "摸鱼中", sub: "勿扰~", face: "fish"
+      },
+      {
+        id: 11, title: "透明简笔：点赞太强了", py: "tmdztql", cat: "工作", gif: false, fav: true,
+        tags: "透明底 点赞 厉害", kind: "transparent", ratio: "1:1", size: "15 KB", fmt: "PNG",
+        bg: "transparent", fg: "#18181B", top: "太强了", sub: "透明赞", face: "doodle_ok"
+      },
+      {
+        id: 12, title: "好耶！冲冲冲", py: "hyccc", cat: "常用", gif: true, fav: true,
+        tags: "好耶 庆祝", kind: "pastel", ratio: "1:1", size: "189 KB", fmt: "GIF",
+        bg: "#F2F7E8", fg: "#365314", accent: "#65A30D", top: "好耶！", sub: "冲冲冲", face: "cheer"
+      },
+      {
+        id: 13, title: "尊嘟假嘟 不敢相信", py: "zdjdbgxx", cat: "常用", gif: false, fav: false,
+        tags: "震惊 吃瓜", kind: "wide", ratio: "16:10", size: "44 KB", fmt: "JPG",
+        bg: "#3B2820", fg: "#FEF3C7", accent: "#F59E0B", top: "尊嘟假嘟", sub: "你别骗我啊", face: "wide_shock"
+      },
+      {
+        id: 14, title: "猫猫贴贴 好可爱", py: "mmtthka", cat: "萌宠", gif: false, fav: false,
+        tags: "贴贴 抱抱", kind: "pastel", ratio: "1:1", size: "61 KB", fmt: "WEBP",
+        bg: "#FDF0F5", fg: "#831843", accent: "#DB2777", top: "贴贴", sub: "好可爱♡", face: "cat_love"
+      },
+      {
+        id: 15, title: "还在改 马上好", py: "hzgmsh", cat: "工作", gif: false, fav: false,
+        tags: "加班 写代码 熊猫头", kind: "panda", ratio: "1:1", size: "34 KB", fmt: "PNG",
+        bg: "#FFFFFF", fg: "#1C1917", top: "还在改", sub: "马上就好", face: "panda_cry"
+      },
+      {
+        id: 16, title: "撤回一条消息", py: "chytxx", cat: "常用", gif: false, fav: false,
+        tags: "尴尬 假装没看见", kind: "pastel", ratio: "1:1", size: "29 KB", fmt: "PNG",
+        bg: "#F4F3EF", fg: "#292524", accent: "#78716C", top: "当作没看见", sub: "咻——", face: "sweat"
+      }
+    ];
+
+    const CATS = ["全部", "收藏", "常用", "工作", "萌宠", "动图"];
+
+    // ==================== M3 DYNAMIC COLOR SEEDS ====================
+    const M3_SEEDS = {
+      sage: {
+        name: "鼠尾草绿",
+        light: {
+          bg: "#F7FAF5", surface: "#FFFFFF", container: "#E9F0E6", containerHigh: "#DFEAE0",
+          primary: "#3D6649", onPrimary: "#FFFFFF", primaryContainer: "#BFEEC9", onPrimaryContainer: "#072110",
+          secondaryContainer: "#D6E8D9", onSecondaryContainer: "#112015",
+          text: "#181D18", muted: "#526155", outline: "rgba(61,102,73,0.16)"
+        },
+        dark: {
+          bg: "#101411", surface: "#171D18", container: "#1F2620", containerHigh: "#28312A",
+          primary: "#A3D3AE", onPrimary: "#0C381D", primaryContainer: "#244E32", onPrimaryContainer: "#BFEEC9",
+          secondaryContainer: "#2C3B2F", onSecondaryContainer: "#D6E8D9",
+          text: "#E2E9E1", muted: "#98A89A", outline: "rgba(163,211,174,0.16)"
+        }
+      },
+      indigo: {
+        name: "暮光靛蓝",
+        light: {
+          bg: "#F8F9FF", surface: "#FFFFFF", container: "#ECEEFB", containerHigh: "#E1E4F6",
+          primary: "#475896", onPrimary: "#FFFFFF", primaryContainer: "#DBE1FF", onPrimaryContainer: "#00174D",
+          secondaryContainer: "#DFE2F4", onSecondaryContainer: "#171B2C",
+          text: "#191B23", muted: "#585E72", outline: "rgba(71,88,150,0.16)"
+        },
+        dark: {
+          bg: "#11131B", surface: "#191B24", container: "#212430", containerHigh: "#2B2E3D",
+          primary: "#B4C4FF", onPrimary: "#142864", primaryContainer: "#2E407C", onPrimaryContainer: "#DBE1FF",
+          secondaryContainer: "#32374B", onSecondaryContainer: "#DFE2F4",
+          text: "#E3E5F0", muted: "#9EA4BA", outline: "rgba(180,196,255,0.16)"
+        }
+      },
+      terracotta: {
+        name: "暖陶橘",
+        light: {
+          bg: "#FFF8F5", surface: "#FFFFFF", container: "#F7ECE6", containerHigh: "#EFE0D8",
+          primary: "#964932", onPrimary: "#FFFFFF", primaryContainer: "#FFDBD0", onPrimaryContainer: "#3A0B01",
+          secondaryContainer: "#F5DDD5", onSecondaryContainer: "#2C150E",
+          text: "#221A17", muted: "#6F5B54", outline: "rgba(150,73,50,0.16)"
+        },
+        dark: {
+          bg: "#191210", surface: "#221917", container: "#2B201D", containerHigh: "#362925",
+          primary: "#FFB59E", onPrimary: "#5A1C0A", primaryContainer: "#78321D", onPrimaryContainer: "#FFDBD0",
+          secondaryContainer: "#442B24", onSecondaryContainer: "#F5DDD5",
+          text: "#EFE0DC", muted: "#B79F98", outline: "rgba(255,181,158,0.16)"
+        }
+      },
+      rose: {
+        name: "柔雾樱",
+        light: {
+          bg: "#FFF8F9", surface: "#FFFFFF", container: "#F6EAEF", containerHigh: "#EDE0E6",
+          primary: "#8A4660", onPrimary: "#FFFFFF", primaryContainer: "#FFD9E4", onPrimaryContainer: "#39071D",
+          secondaryContainer: "#F3DCE4", onSecondaryContainer: "#2B151D",
+          text: "#21191C", muted: "#6C5960", outline: "rgba(138,70,96,0.16)"
+        },
+        dark: {
+          bg: "#181214", surface: "#21191C", container: "#2A2024", containerHigh: "#35292E",
+          primary: "#FEB0CB", onPrimary: "#531732", primaryContainer: "#6F2F48", onPrimaryContainer: "#FFD9E4",
+          secondaryContainer: "#432B34", onSecondaryContainer: "#F3DCE4",
+          text: "#EFE0E4", muted: "#B49DA5", outline: "rgba(254,176,203,0.16)"
+        }
+      }
+    };
+
+    // ==================== APP STATE ====================
+    const appState = {
+      layoutMode: "4col",
+      globalMode: "native", // native | light | dark
+      fitMode: "crop",      // crop | contain
+      chromeMode: "clean",  // clean | legacy
+      m3Seed: "sage",
+      phones: {
+        paper:   { dark: false, cat: "全部", query: "", scrolled: false, detailId: null, favs: new Set([1, 3, 4, 6, 11, 12]) },
+        gallery: { dark: true,  cat: "全部", query: "", scrolled: false, detailId: null, favs: new Set([1, 3, 4, 6, 11, 12]) },
+        m3:      { dark: false, cat: "全部", query: "", scrolled: false, detailId: null, favs: new Set([1, 3, 4, 6, 11, 12]) },
+        sticker: { dark: false, cat: "全部", query: "", scrolled: false, detailId: null, favs: new Set([1, 3, 4, 6, 11, 12]) }
+      }
+    };
+
+    // ==================== MEME SVG ARTWORK ====================
+    function renderMemeFaceSvg(face, strokeColor, accentColor) {
+      switch (face) {
+        case "panda_shy":
+          return `<svg viewBox="0 0 64 46" class="w-10 h-7 shrink-0" fill="none">
+            <circle cx="17" cy="11" r="6" fill="#1C1917"/>
+            <circle cx="47" cy="11" r="6" fill="#1C1917"/>
+            <ellipse cx="32" cy="25" rx="20" ry="16" fill="#FFFFFF" stroke="#1C1917" stroke-width="2.4"/>
+            <ellipse cx="24" cy="24" rx="4.2" ry="3.2" fill="#1C1917"/>
+            <ellipse cx="40" cy="24" rx="4.2" ry="3.2" fill="#1C1917"/>
+            <circle cx="24.8" cy="23.2" r="1.1" fill="#FFF"/>
+            <circle cx="40.8" cy="23.2" r="1.1" fill="#FFF"/>
+            <circle cx="19" cy="29" r="2.8" fill="#FDA4AF" opacity="0.7"/>
+            <circle cx="45" cy="29" r="2.8" fill="#FDA4AF" opacity="0.7"/>
+            <path d="M29 31 Q32 28.5 35 31" stroke="#1C1917" stroke-width="2" stroke-linecap="round"/>
+          </svg>`;
+        case "panda_thumbs":
+          return `<svg viewBox="0 0 64 46" class="w-10 h-7 shrink-0" fill="none">
+            <circle cx="17" cy="11" r="6" fill="#1C1917"/>
+            <circle cx="47" cy="11" r="6" fill="#1C1917"/>
+            <ellipse cx="32" cy="25" rx="20" ry="16" fill="#FFFFFF" stroke="#1C1917" stroke-width="2.4"/>
+            <path d="M21 23 Q24 19.5 27 23" stroke="#1C1917" stroke-width="2.3" stroke-linecap="round"/>
+            <path d="M37 23 Q40 19.5 43 23" stroke="#1C1917" stroke-width="2.3" stroke-linecap="round"/>
+            <path d="M27 30 Q32 35 37 30" stroke="#1C1917" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="18" cy="28" r="2.5" fill="#FBBF24" opacity="0.7"/>
+            <circle cx="46" cy="28" r="2.5" fill="#FBBF24" opacity="0.7"/>
+          </svg>`;
+        case "panda_cry":
+          return `<svg viewBox="0 0 64 46" class="w-10 h-7 shrink-0" fill="none">
+            <circle cx="17" cy="11" r="6" fill="#1C1917"/>
+            <circle cx="47" cy="11" r="6" fill="#1C1917"/>
+            <ellipse cx="32" cy="25" rx="20" ry="16" fill="#FFFFFF" stroke="#1C1917" stroke-width="2.4"/>
+            <path d="M21 22 L27 24" stroke="#1C1917" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M43 22 L37 24" stroke="#1C1917" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M23 26 L23 34" stroke="#60A5FA" stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M41 26 L41 34" stroke="#60A5FA" stroke-width="2.5" stroke-linecap="round"/>
+            <ellipse cx="32" cy="32" rx="4" ry="2.6" stroke="#1C1917" stroke-width="2"/>
+          </svg>`;
+        case "cat_think":
+          return `<svg viewBox="0 0 64 46" class="w-10 h-7 shrink-0 gif-bob" fill="none">
+            <path d="M16 18 L19 7 L28 14 L36 14 L45 7 L48 18 C51 28 45 39 32 39 C19 39 13 28 16 18 Z" fill="#FFF" stroke="${strokeColor}" stroke-width="2.2"/>
+            <circle cx="25" cy="25" r="2.2" fill="${strokeColor}"/>
+            <circle cx="39" cy="25" r="2.2" fill="${strokeColor}"/>
+            <path d="M30 30 Q32 32 34 30" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="53" cy="10" r="3" stroke="${accentColor}" stroke-width="2" stroke-dasharray="6 3"/>
+          </svg>`;
+        case "cat_shock":
+          return `<svg viewBox="0 0 64 46" class="w-10 h-7 shrink-0" fill="none">
+            <path d="M16 18 L19 7 L28 14 L36 14 L45 7 L48 18 C51 28 45 39 32 39 C19 39 13 28 16 18 Z" fill="#FFF" stroke="${strokeColor}" stroke-width="2.2"/>
+            <circle cx="25" cy="24" r="3.6" stroke="${strokeColor}" stroke-width="2"/>
+            <circle cx="39" cy="24" r="3.6" stroke="${strokeColor}" stroke-width="2"/>
+            <circle cx="25" cy="24" r="1.2" fill="${strokeColor}"/>
+            <circle cx="39" cy="24" r="1.2" fill="${strokeColor}"/>
+            <ellipse cx="32" cy="32" rx="3" ry="4" fill="${accentColor}"/>
+          </svg>`;
+        case "doodle_q":
+          return `<svg viewBox="0 0 64 46" class="w-11 h-8 shrink-0" fill="none">
+            <circle cx="26" cy="25" r="13" stroke="#18181B" stroke-width="2.4"/>
+            <circle cx="22" cy="23" r="1.7" fill="#18181B"/>
+            <circle cx="30" cy="23" r="1.7" fill="#18181B"/>
+            <path d="M23 30 L29 30" stroke="#18181B" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M44 13 C44 8 52 8 52 13 C52 17 48 18 48 22" stroke="#18181B" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="48" cy="27" r="1.8" fill="#18181B"/>
+          </svg>`;
+        case "doodle_ok":
+          return `<svg viewBox="0 0 64 46" class="w-11 h-8 shrink-0" fill="none">
+            <circle cx="25" cy="24" r="12" stroke="#18181B" stroke-width="2.4"/>
+            <path d="M20 22 Q22.5 19 25 22" stroke="#18181B" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M27 22 Q29.5 19 32 22" stroke="#18181B" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M21 28 Q25 32 29 28" stroke="#18181B" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M42 29 L42 18 C42 15 46 15 46 18 L46 21 L52 21 C54 21 54 29 50 29 Z" stroke="#18181B" stroke-width="2.3" stroke-linejoin="round"/>
+          </svg>`;
+        case "wide_salute":
+          return `<svg viewBox="0 0 76 34" class="w-12 h-6 shrink-0" fill="none">
+            <rect x="6" y="4" width="64" height="26" rx="8" fill="#374151" stroke="#34D399" stroke-width="2"/>
+            <circle cx="26" cy="17" r="3" fill="#F9FAFB"/>
+            <circle cx="44" cy="17" r="3" fill="#F9FAFB"/>
+            <path d="M31 22 Q35 25 39 22" stroke="#34D399" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M54 11 L61 11 L57 22" stroke="#34D399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>`;
+        case "wide_shock":
+          return `<svg viewBox="0 0 76 34" class="w-12 h-6 shrink-0" fill="none">
+            <rect x="6" y="4" width="64" height="26" rx="8" fill="#57392C" stroke="#F59E0B" stroke-width="2"/>
+            <circle cx="28" cy="16" r="4" stroke="#FEF3C7" stroke-width="2"/>
+            <circle cx="48" cy="16" r="4" stroke="#FEF3C7" stroke-width="2"/>
+            <circle cx="28" cy="16" r="1.4" fill="#FEF3C7"/>
+            <circle cx="48" cy="16" r="1.4" fill="#FEF3C7"/>
+            <circle cx="38" cy="23" r="2.6" fill="#F59E0B"/>
+          </svg>`;
+        default:
+          return `<div class="text-sm font-mono font-bold leading-none ${face === 'happy_run' || face === 'cat_sleep' || face === 'peek' || face === 'cheer' ? 'gif-bob' : ''}" style="color:${strokeColor}">
+            ${({
+              happy_run: "ヽ(✿ﾟ▽ﾟ)ノ",
+              cat_sleep: "(￣o￣)zZ",
+              peek: "|ω･)و",
+              fish: "～(￣▽￣～)",
+              cheer: "٩(ˊᗜˋ*)و",
+              cat_love: "(*ฅ́˘ฅ̀*)♡",
+              sweat: "(；￣Д￣)"
+            })[face] || "(・_・)"}
+          </div>`;
+      }
+    }
+
+    // Renders the artwork inside a grid tile, respecting fitMode (crop vs contain), dark transparent backing, and chromeMode (clean vs legacy)
+    function renderMemeTileArtwork(meme, opts) {
+      const { styleKey, isDark, isFav } = opts;
+      const fitContain = appState.fitMode === "contain";
+      const legacy = appState.chromeMode === "legacy";
+
+      // Transparent PNG handling in dark mode!
+      // Notice: Gallery & Paper & M3 & Sticker intentionally pad transparent black-ink memes with a subtle neutral backing in dark mode so black ink never disappears!
+      let tileBg = meme.bg;
+      let isTransparent = meme.kind === "transparent";
+      if (isTransparent) {
+        if (isDark) {
+          tileBg = styleKey === "gallery" ? "#D4D4D8" : (styleKey === "paper" ? "#D6D3CD" : (styleKey === "sticker" ? "#E7DFD5" : "#CFD6D0"));
+        } else {
+          tileBg = styleKey === "sticker" ? "#F7F3EA" : "#F3F2EE";
+        }
+      }
+
+      // Inner frame for "contain" mode or wide memes so the user visually feels Crop vs Fit!
+      const isWide = meme.kind === "wide";
+      const outerBacking = isDark
+        ? (styleKey === "gallery" ? "#161618" : (styleKey === "paper" ? "#1F1D1A" : (styleKey === "sticker" ? "#26211D" : M3_SEEDS[appState.m3Seed].dark.container)))
+        : (styleKey === "gallery" ? "#F2F2F4" : (styleKey === "paper" ? "#F2EFEA" : (styleKey === "sticker" ? "#F5EFE4" : M3_SEEDS[appState.m3Seed].light.container)));
+
+      let innerContent = "";
+      if (isWide && !fitContain) {
+        // Crop mode visually clips edges of wide subtitle meme to demonstrate the real problem!
+        innerContent = `
+          <div class="w-full h-full flex flex-col items-center justify-center overflow-hidden relative" style="background:${tileBg}; color:${meme.fg};">
+            <div class="w-[145%] flex flex-col items-center justify-center px-1">
+              <div class="text-[10px] font-bold tracking-tight whitespace-nowrap" style="color:${meme.accent || meme.fg}">${meme.top}</div>
+              <div class="my-0.5">${renderMemeFaceSvg(meme.face, meme.fg, meme.accent || meme.fg)}</div>
+              <div class="text-[9px] font-semibold whitespace-nowrap opacity-90">${meme.sub}</div>
+            </div>
+          </div>`;
+      } else if (isWide && fitContain) {
+        // Contain mode shows full 16:10 letterboxed frame with zero clipped subtitle!
+        innerContent = `
+          <div class="w-full h-full flex items-center justify-center p-1" style="background:${outerBacking};">
+            <div class="w-full h-[68%] rounded-[3px] flex flex-col items-center justify-center px-1 overflow-hidden" style="background:${tileBg}; color:${meme.fg};">
+              <div class="text-[9px] font-bold leading-none" style="color:${meme.accent || meme.fg}">${meme.top}</div>
+              <div class="my-0.5 scale-90">${renderMemeFaceSvg(meme.face, meme.fg, meme.accent || meme.fg)}</div>
+              <div class="text-[7.5px] font-medium leading-none truncate w-full text-center">${meme.sub}</div>
+            </div>
+          </div>`;
+      } else {
+        const padClass = fitContain ? "p-1" : "";
+        const cardClass = fitContain ? "rounded-[4px] w-full h-full" : "w-full h-full";
+        innerContent = `
+          <div class="w-full h-full ${padClass}" style="background:${fitContain ? outerBacking : tileBg};">
+            <div class="${cardClass} flex flex-col items-center justify-center px-1 py-1 relative overflow-hidden" style="background:${tileBg}; color:${meme.fg};">
+              ${isTransparent ? `<span class="absolute top-0.5 right-0.5 text-[7px] font-mono px-1 rounded opacity-55" style="background:rgba(0,0,0,0.08); color:#18181B;">PNG</span>` : ""}
+              <div class="text-[9.5px] font-bold tracking-tight leading-tight text-center truncate w-full" style="color:${meme.accent || meme.fg}">${meme.top}</div>
+              <div class="my-0.5 flex items-center justify-center">${renderMemeFaceSvg(meme.face, meme.fg, meme.accent || meme.fg)}</div>
+              <div class="text-[8.5px] opacity-75 leading-tight text-center truncate w-full">${meme.sub}</div>
+            </div>
+          </div>`;
+      }
+
+      // Chrome overlays: Clean (recommended) vs Legacy (cluttered gradient + 3 colored badges)
+      let overlays = "";
+      if (legacy) {
+        overlays = `
+          <div class="absolute inset-x-0 bottom-0 px-1.5 py-1 text-left" style="background:linear-gradient(transparent, rgba(0,0,0,0.82));">
+            <div class="text-[9px] text-white font-medium truncate leading-tight">${meme.title}</div>
+          </div>
+          <div class="absolute top-1 left-1 flex items-center gap-0.5">
+            ${isFav ? `<span class="w-3.5 h-3.5 rounded-full flex items-center justify-center text-[8px]" style="background:rgba(0,0,0,0.6); color:#F59E0B;">★</span>` : ""}
+            <span class="px-1 py-[1px] rounded text-[8px] font-bold text-white leading-none" style="background:#10B981;">文</span>
+          </div>
+          ${meme.gif ? `<span class="absolute top-1 right-1 px-1 py-[1px] rounded text-[8px] font-bold text-white leading-none" style="background:#0EA5E9;">GIF</span>` : ""}
+        `;
+      } else {
+        // Ultra-clean monochrome tiny GIF badge only!
+        const gifBadgeStyle = styleKey === "sticker"
+          ? "background:#2B2118; color:#FFFDF5;"
+          : (isDark ? "background:rgba(15,15,15,0.72); color:rgba(255,255,255,0.92); border:1px solid rgba(255,255,255,0.16);" : "background:rgba(255,255,255,0.86); color:#292524; border:1px solid rgba(28,25,23,0.12);");
+        overlays = meme.gif
+          ? `<span class="absolute bottom-1 left-1 px-1 py-[1px] rounded-[4px] text-[7.5px] font-semibold tracking-wider leading-none backdrop-blur-sm" style="${gifBadgeStyle}">GIF</span>`
+          : "";
+      }
+
+      return innerContent + overlays;
+    }
+
+    // ==================== FILTER LOGIC ====================
+    function getFilteredMemes(styleKey) {
+      const p = appState.phones[styleKey];
+      const q = p.query.trim().toLowerCase();
+      return MEMES.filter(m => {
+        if (p.cat === "动图" && !m.gif) return false;
+        if (p.cat === "收藏" && !p.favs.has(m.id)) return false;
+        if (["常用", "工作", "萌宠"].includes(p.cat) && m.cat !== p.cat) return false;
+        if (q) {
+          const hay = (m.title + " " + m.py + " " + m.tags + " " + m.top + " " + m.sub).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    // ==================== RENDER EACH PHONE STYLE ====================
+    function renderPhone(styleKey) {
+      const el = document.getElementById("phone-" + styleKey);
+      const p = appState.phones[styleKey];
+      const isDark = p.dark;
+      const filtered = getFilteredMemes(styleKey);
+
+      // Update per-card light/dark button text
+      const tBtn = document.getElementById("toggle-theme-" + styleKey);
+      if (tBtn) {
+        if (styleKey === "gallery") tBtn.textContent = isDark ? "暗房" : "白墙";
+        else tBtn.textContent = isDark ? "暗色" : "浅色";
+      }
+
+      if (styleKey === "paper") renderPaperPhone(el, p, isDark, filtered);
+      else if (styleKey === "gallery") renderGalleryPhone(el, p, isDark, filtered);
+      else if (styleKey === "m3") renderM3Phone(el, p, isDark, filtered);
+      else if (styleKey === "sticker") renderStickerPhone(el, p, isDark, filtered);
+
+      renderSwatches(styleKey, isDark);
+      if (p.detailId !== null) renderDetailOverlay(styleKey, p.detailId);
+    }
+
+    // ---------- 01. PAPER MINIMALIST ----------
+    function renderPaperPhone(el, p, isDark, filtered) {
+      const c = isDark
+        ? { bg: "#141311", surf: "#1D1B18", text: "#F0EDE8", muted: "#8C857B", line: "rgba(240,237,232,0.10)", accent: "#F0EDE8", onAccent: "#141311", island: "rgba(29,27,24,0.92)", shadow: "0 10px 28px rgba(0,0,0,0.45)" }
+        : { bg: "#FAF9F6", surf: "#FFFFFF", text: "#1C1917", muted: "#8A8279", line: "rgba(28,25,23,0.09)", accent: "#1C1917", onAccent: "#FAF9F6", island: "rgba(255,255,255,0.94)", shadow: "0 8px 24px rgba(28,25,23,0.09)" };
+
+      el.className = "relative w-[300px] h-[618px] rounded-[38px] border-[6px] border-neutral-800 overflow-hidden shadow-xl select-none flex flex-col spring-trans";
+      el.style.background = c.bg;
+      el.style.color = c.text;
+
+      el.innerHTML = `
+        <!-- Status Bar -->
+        <div class="h-7 px-5 flex items-center justify-between text-[11px] font-medium shrink-0 z-20" style="color:${c.muted};">
+          <span class="tnum">9:41</span>
+          <div class="w-16 h-3.5 rounded-full bg-black/85"></div>
+          <span class="tnum">5G 98%</span>
+        </div>
+
+        <!-- Collapsible Editorial Header -->
+        <div id="hdr-paper" class="px-4 pt-1.5 pb-1 shrink-0 z-10 spring-trans" style="border-bottom:1px solid ${c.line}; background:${c.bg};">
+          <div id="hdr-title-paper" class="flex items-baseline justify-between mb-2 transition-all">
+            <div class="flex items-baseline gap-2">
+              <span class="text-[20px] font-semibold tracking-tight">表情册</span>
+              <span id="count-paper" class="text-xs font-mono tnum" style="color:${c.muted};">${filtered.length}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="showToast('paper', '发现 2 组 pHash 相似副本')" class="px-2 py-0.5 rounded-full text-[11px] cursor-pointer flex items-center gap-1" style="border:1px solid ${c.line}; color:${c.muted};">
+                <span class="w-1.5 h-1.5 rounded-full bg-amber-600"></span>去重
+              </button>
+              <button onclick="showToast('paper', '设置：暖纸极简 · 自动伪装 GIF')" class="w-6 h-6 rounded-full text-[11px] cursor-pointer flex items-center justify-center" style="border:1px solid ${c.line}; color:${c.muted};">⚙</button>
+            </div>
+          </div>
+
+          <!-- Ultra-clean text tabs -->
+          <div class="flex items-center gap-4 overflow-x-auto phone-scroll text-xs">
+            ${CATS.map(cat => {
+              const active = p.cat === cat;
+              return `<button onclick="setCat('paper','${cat}')" class="pb-1.5 whitespace-nowrap cursor-pointer transition" style="border-bottom:2px solid ${active ? c.text : 'transparent'}; color:${active ? c.text : c.muted}; font-weight:${active ? 600 : 400};">${cat}</button>`;
+            }).join("")}
+          </div>
+        </div>
+
+        <!-- 4-Col Tight Gallery -->
+        <div id="scroll-paper" onscroll="onScrollPaper(this)" class="flex-1 overflow-y-auto phone-scroll px-1 pt-1 pb-24">
+          <div id="grid-wrap-paper">${renderGridHtml("paper", filtered, isDark, c.muted)}</div>
+        </div>
+
+        <!-- Bottom Thumb Capsule Search Island -->
+        <div class="absolute bottom-3.5 left-3.5 right-3.5 z-20">
+          <div class="rounded-full px-3 py-1.5 flex items-center gap-2 backdrop-blur-md" style="background:${c.island}; border:1px solid ${c.line}; box-shadow:${c.shadow};">
+            <span class="text-sm pl-0.5" style="color:${c.muted};">⌕</span>
+            <input id="input-paper" value="${escapeAttr(p.query)}" oninput="setPhoneQuery('paper', this.value)" type="text" placeholder="搜文字 / 拼音 (yls)..."
+              class="flex-1 min-w-0 bg-transparent text-xs outline-none" style="color:${c.text};" />
+            <button id="clear-paper" onclick="setPhoneQuery('paper', '', true)" class="${p.query ? '' : 'hidden'} text-xs px-1 cursor-pointer" style="color:${c.muted};">✕</button>
+            <div class="w-px h-4" style="background:${c.line};"></div>
+            <button onclick="showToast('paper', '已调起系统相册批量导入')" class="w-7 h-7 rounded-full text-sm font-medium flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition" style="background:${c.accent}; color:${c.onAccent};">+</button>
+          </div>
+          <div class="w-24 h-1 rounded-full mx-auto mt-2 opacity-20" style="background:${c.text};"></div>
+        </div>
+
+        <div id="toast-paper" class="hidden absolute top-9 left-1/2 -translate-x-1/2 z-30 text-xs px-3 py-1.5 rounded-full shadow-lg whitespace-nowrap" style="background:${c.accent}; color:${c.onAccent};"></div>
+        <div id="overlay-paper" class="hidden absolute inset-0 z-40"></div>
+      `;
+    }
+
+    // ---------- 02. OLED PURE GALLERY DARK ----------
+    function renderGalleryPhone(el, p, isDark, filtered) {
+      const c = isDark
+        ? { bg: "#060606", surf: "#141416", text: "#F5F5F7", muted: "#8E8E93", line: "rgba(255,255,255,0.11)", glass: "rgba(24,24,27,0.78)", pillActiveBg: "#F5F5F7", pillActiveFg: "#060606", pillBg: "rgba(255,255,255,0.08)" }
+        : { bg: "#FFFFFF", surf: "#F4F4F5", text: "#09090B", muted: "#71717A", line: "rgba(9,9,11,0.09)", glass: "rgba(255,255,255,0.82)", pillActiveBg: "#09090B", pillActiveFg: "#FFFFFF", pillBg: "rgba(9,9,11,0.06)" };
+
+      el.className = "relative w-[300px] h-[618px] rounded-[38px] border-[6px] border-neutral-800 overflow-hidden shadow-xl select-none flex flex-col spring-trans";
+      el.style.background = c.bg;
+      el.style.color = c.text;
+
+      el.innerHTML = `
+        <!-- Status Bar -->
+        <div class="h-7 px-5 flex items-center justify-between text-[11px] font-medium shrink-0 z-20" style="color:${c.muted};">
+          <span class="tnum">9:41</span>
+          <div class="w-16 h-3.5 rounded-full bg-black"></div>
+          <span class="tnum">5G 98%</span>
+        </div>
+
+        <!-- Minimal Frosted Top Bar -->
+        <div class="px-3.5 pt-1 pb-2 shrink-0 z-10">
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-semibold tracking-tight">MemeVault</span>
+              <span id="count-gallery" class="text-[11px] font-mono tnum px-1.5 py-0.5 rounded-md" style="background:${c.pillBg}; color:${c.muted};">${filtered.length}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="showToast('gallery', '2 组相似低清副本待确认')" class="px-2 py-0.5 rounded-full text-[11px] cursor-pointer" style="background:${c.pillBg}; color:${c.text};">去重 2</button>
+              <button onclick="showToast('gallery', '暗房设置：OLED 纯黑 · 自动垫底透明图')" class="w-6 h-6 rounded-full text-[11px] cursor-pointer flex items-center justify-center" style="background:${c.pillBg}; color:${c.muted};">⋯</button>
+            </div>
+          </div>
+
+          <!-- Frosted Capsule Filter Strip -->
+          <div class="flex items-center gap-1.5 overflow-x-auto phone-scroll text-[11px]">
+            ${CATS.map(cat => {
+              const active = p.cat === cat;
+              return `<button onclick="setCat('gallery','${cat}')" class="px-2.5 py-1 rounded-full whitespace-nowrap cursor-pointer transition" style="background:${active ? c.pillActiveBg : c.pillBg}; color:${active ? c.pillActiveFg : c.muted}; font-weight:${active ? 600 : 400};">${cat}</button>`;
+            }).join("")}
+          </div>
+        </div>
+
+        <!-- Edge-to-Edge 2px Gallery Wall -->
+        <div class="flex-1 overflow-y-auto phone-scroll px-[2px] pt-0.5 pb-24">
+          <div id="grid-wrap-gallery">${renderGridHtml("gallery", filtered, isDark, c.muted)}</div>
+        </div>
+
+        <!-- Bottom Frosted Glass Pill + Detached Plus Button -->
+        <div class="absolute bottom-3.5 left-3.5 right-3.5 z-20">
+          <div class="flex items-center gap-2">
+            <div class="flex-1 rounded-full px-3 py-2 flex items-center gap-2 backdrop-blur-xl" style="background:${c.glass}; border:1px solid ${c.line};">
+              <span class="text-xs" style="color:${c.muted};">⌕</span>
+              <input id="input-gallery" value="${escapeAttr(p.query)}" oninput="setPhoneQuery('gallery', this.value)" type="text" placeholder="搜索表情 / 拼音..."
+                class="flex-1 min-w-0 bg-transparent text-xs outline-none" style="color:${c.text};" />
+              <button id="clear-gallery" onclick="setPhoneQuery('gallery', '', true)" class="${p.query ? '' : 'hidden'} text-xs cursor-pointer" style="color:${c.muted};">✕</button>
+            </div>
+            <button onclick="showToast('gallery', '导入相册图片')" class="w-9 h-9 rounded-full text-base font-medium flex items-center justify-center shrink-0 cursor-pointer backdrop-blur-xl active:scale-90 transition" style="background:${c.pillActiveBg}; color:${c.pillActiveFg};">+</button>
+          </div>
+          <div class="w-24 h-1 rounded-full mx-auto mt-2 opacity-25" style="background:${c.text};"></div>
+        </div>
+
+        <div id="toast-gallery" class="hidden absolute top-9 left-1/2 -translate-x-1/2 z-30 text-xs px-3 py-1.5 rounded-full shadow-lg whitespace-nowrap backdrop-blur-md" style="background:${c.pillActiveBg}; color:${c.pillActiveFg};"></div>
+        <div id="overlay-gallery" class="hidden absolute inset-0 z-40"></div>
+      `;
+    }
+
+    // ---------- 03. MATERIAL 3 EXPRESSIVE + DYNAMIC COLOR ----------
+    function renderM3Phone(el, p, isDark, filtered) {
+      const seed = M3_SEEDS[appState.m3Seed];
+      const c = isDark ? seed.dark : seed.light;
+
+      el.className = "relative w-[300px] h-[618px] rounded-[38px] border-[6px] border-neutral-800 overflow-hidden shadow-xl select-none flex flex-col spring-trans";
+      el.style.background = c.bg;
+      el.style.color = c.text;
+
+      el.innerHTML = `
+        <!-- Status Bar -->
+        <div class="h-7 px-5 flex items-center justify-between text-[11px] font-medium shrink-0 z-20" style="color:${c.muted};">
+          <span class="tnum">9:41</span>
+          <div class="w-16 h-3.5 rounded-full bg-black/85"></div>
+          <span class="tnum">5G 98%</span>
+        </div>
+
+        <!-- M3 Expressive Header -->
+        <div class="px-3.5 pt-1 pb-2 shrink-0 z-10">
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2">
+              <span class="text-[19px] font-bold tracking-tight">MemeVault</span>
+              <span id="count-m3" class="text-[11px] font-semibold tnum px-2 py-0.5 rounded-full" style="background:${c.primaryContainer}; color:${c.onPrimaryContainer};">${filtered.length} 张</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <button onclick="showToast('m3', '发现 2 组 pHash 相似图')" class="w-8 h-8 rounded-full flex items-center justify-center text-xs cursor-pointer relative" style="background:${c.container}; color:${c.text};" title="去重">
+                ✦
+                <span class="absolute top-1 right-1 w-2 h-2 rounded-full" style="background:${c.primary};"></span>
+              </button>
+              <button onclick="showToast('m3', '当前取色：${seed.name} · 动态跟随壁纸')" class="w-8 h-8 rounded-full flex items-center justify-center text-xs cursor-pointer" style="background:${c.container}; color:${c.text};" title="设置">⚙</button>
+            </div>
+          </div>
+
+          <!-- M3 Expressive Morphing Chips (rounded-xl when idle -> rounded-full when selected) -->
+          <div class="flex items-center gap-1.5 overflow-x-auto phone-scroll text-[11px]">
+            ${CATS.map(cat => {
+              const active = p.cat === cat;
+              return `<button onclick="setCat('m3','${cat}')" class="px-3 py-1 whitespace-nowrap cursor-pointer spring-trans" style="border-radius:${active ? '999px' : '10px'}; background:${active ? c.primary : c.container}; color:${active ? c.onPrimary : c.text}; font-weight:${active ? 600 : 500};">${cat}</button>`;
+            }).join("")}
+          </div>
+        </div>
+
+        <!-- M3 Soft Rounded 4-Col Grid -->
+        <div class="flex-1 overflow-y-auto phone-scroll px-2.5 pt-1 pb-24">
+          <div id="grid-wrap-m3">${renderGridHtml("m3", filtered, isDark, c.muted, c.outline)}</div>
+        </div>
+
+        <!-- M3 Expressive Floating Toolbar + Detached Squircle FAB -->
+        <div class="absolute bottom-3.5 left-3.5 right-3.5 z-20">
+          <div class="flex items-center gap-2">
+            <div class="flex-1 rounded-full px-3.5 py-2 flex items-center gap-2 shadow-md" style="background:${c.containerHigh}; border:1px solid ${c.outline};">
+              <span class="text-xs font-bold" style="color:${c.primary};">⌕</span>
+              <input id="input-m3" value="${escapeAttr(p.query)}" oninput="setPhoneQuery('m3', this.value)" type="text" placeholder="搜拼音 / 情绪标签..."
+                class="flex-1 min-w-0 bg-transparent text-xs outline-none" style="color:${c.text};" />
+              <button id="clear-m3" onclick="setPhoneQuery('m3', '', true)" class="${p.query ? '' : 'hidden'} text-xs cursor-pointer" style="color:${c.muted};">✕</button>
+            </div>
+            <button onclick="showToast('m3', 'M3 Photo Picker 批量导入')" class="w-11 h-11 rounded-[16px] text-lg font-medium flex items-center justify-center shrink-0 cursor-pointer shadow-md active:scale-90 transition" style="background:${c.primaryContainer}; color:${c.onPrimaryContainer};">+</button>
+          </div>
+          <div class="w-24 h-1 rounded-full mx-auto mt-2 opacity-25" style="background:${c.text};"></div>
+        </div>
+
+        <div id="toast-m3" class="hidden absolute top-9 left-1/2 -translate-x-1/2 z-30 text-xs px-3 py-1.5 rounded-full shadow-lg whitespace-nowrap" style="background:${c.primary}; color:${c.onPrimary};"></div>
+        <div id="overlay-m3" class="hidden absolute inset-0 z-40"></div>
+      `;
+    }
+
+    // ---------- 04. TACTILE STICKER BOOK ----------
+    function renderStickerPhone(el, p, isDark, filtered) {
+      const c = isDark
+        ? { surf: "#24201C", text: "#F6EFE6", muted: "#A69B8E", border: "#3B332C", accent: "#EE6B4D", onAccent: "#FFFFFF", yellow: "#F4B942", stickerEdge: "#352E28", shadow: "0 3px 0 #0F0D0B" }
+        : { surf: "#FFFFFF", text: "#2B2118", muted: "#857666", border: "#E5DACE", accent: "#E85D3F", onAccent: "#FFFFFF", yellow: "#F4B942", stickerEdge: "#FFFFFF", shadow: "0 3px 0 rgba(43,33,24,0.12)" };
+
+      el.className = `relative w-[300px] h-[618px] rounded-[38px] border-[6px] border-neutral-800 overflow-hidden shadow-xl select-none flex flex-col spring-trans ${isDark ? 'dot-grid-dark' : 'dot-grid-light'}`;
+      el.style.background = "";
+      el.style.color = c.text;
+
+      el.innerHTML = `
+        <!-- Status Bar -->
+        <div class="h-7 px-5 flex items-center justify-between text-[11px] font-medium shrink-0 z-20" style="color:${c.muted};">
+          <span class="tnum">9:41</span>
+          <div class="w-16 h-3.5 rounded-full bg-black/85"></div>
+          <span class="tnum">5G 98%</span>
+        </div>
+
+        <!-- Sticker Book Header -->
+        <div class="px-3.5 pt-1 pb-2 shrink-0 z-10">
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-lg text-xs font-extrabold tracking-tight -rotate-1 inline-block" style="background:${c.yellow}; color:#2B2118; box-shadow:0 2px 0 rgba(43,33,24,0.18);">贴纸册</span>
+              <span id="count-sticker" class="text-xs font-mono font-semibold tnum" style="color:${c.muted};">${filtered.length} 张</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="showToast('sticker', '揪出 2 组重复贴纸！')" class="px-2 py-0.5 rounded-lg text-[11px] font-semibold cursor-pointer" style="background:${c.surf}; border:1.5px solid ${c.border}; color:${c.text}; box-shadow:0 2px 0 rgba(43,33,24,0.08);">去重</button>
+              <button onclick="showToast('sticker', '手账设置：点阵底 · 秒发印章震动')" class="w-6 h-6 rounded-lg text-[11px] cursor-pointer flex items-center justify-center" style="background:${c.surf}; border:1.5px solid ${c.border}; color:${c.muted};">⚙</button>
+            </div>
+          </div>
+
+          <!-- Paper Tab Strip -->
+          <div class="flex items-center gap-1.5 overflow-x-auto phone-scroll text-[11px] pb-0.5">
+            ${CATS.map(cat => {
+              const active = p.cat === cat;
+              return `<button onclick="setCat('sticker','${cat}')" class="px-2.5 py-1 rounded-lg whitespace-nowrap cursor-pointer transition font-semibold" style="background:${active ? c.accent : c.surf}; color:${active ? c.onAccent : c.muted}; border:1.5px solid ${active ? c.accent : c.border}; box-shadow:${active ? '0 2px 0 rgba(43,33,24,0.22)' : 'none'};">${cat}</button>`;
+            }).join("")}
+          </div>
+        </div>
+
+        <!-- Tactile Sticker Grid (2px white sticker border + micro-tilt) -->
+        <div class="flex-1 overflow-y-auto phone-scroll px-2.5 pt-1 pb-24">
+          <div id="grid-wrap-sticker">${renderGridHtml("sticker", filtered, isDark, c.muted, c.border, c.stickerEdge)}</div>
+        </div>
+
+        <!-- Tactile Bottom Search Dock -->
+        <div class="absolute bottom-3.5 left-3.5 right-3.5 z-20">
+          <div class="rounded-2xl px-3 py-1.5 flex items-center gap-2" style="background:${c.surf}; border:1.5px solid ${c.border}; box-shadow:${c.shadow};">
+            <span class="text-sm font-bold" style="color:${c.accent};">⌕</span>
+            <input id="input-sticker" value="${escapeAttr(p.query)}" oninput="setPhoneQuery('sticker', this.value)" type="text" placeholder="找一张贴纸 (yls)..."
+              class="flex-1 min-w-0 bg-transparent text-xs outline-none font-medium" style="color:${c.text};" />
+            <button id="clear-sticker" onclick="setPhoneQuery('sticker', '', true)" class="${p.query ? '' : 'hidden'} text-xs cursor-pointer" style="color:${c.muted};">✕</button>
+            <button onclick="showToast('sticker', '贴入新表情包！')" class="px-2.5 h-7 rounded-xl text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer active:translate-y-[1px] transition" style="background:${c.accent}; color:${c.onAccent}; box-shadow:0 2px 0 rgba(43,33,24,0.22);">+ 贴入</button>
+          </div>
+          <div class="w-24 h-1 rounded-full mx-auto mt-2 opacity-20" style="background:${c.text};"></div>
+        </div>
+
+        <div id="toast-sticker" class="hidden absolute top-10 left-1/2 z-30 text-xs font-bold px-3 py-1.5 rounded-xl whitespace-nowrap border-2" style="background:${c.yellow}; color:#2B2118; border-color:#2B2118; box-shadow:0 3px 0 #2B2118;"></div>
+        <div id="overlay-sticker" class="hidden absolute inset-0 z-40"></div>
+      `;
+    }
+
+    // ==================== SHARED-ELEMENT DETAIL OVERLAY ====================
+    function openDetail(styleKey, memeId) {
+      appState.phones[styleKey].detailId = memeId;
+      renderDetailOverlay(styleKey, memeId);
+    }
+
+    function closeDetail(styleKey) {
+      appState.phones[styleKey].detailId = null;
+      const ov = document.getElementById("overlay-" + styleKey);
+      if (ov) {
+        ov.classList.add("hidden");
+        ov.innerHTML = "";
+      }
+    }
+
+    function toggleFav(styleKey, memeId) {
+      const favs = appState.phones[styleKey].favs;
+      if (favs.has(memeId)) {
+        favs.delete(memeId);
+        showToast(styleKey, "已取消收藏");
+      } else {
+        favs.add(memeId);
+        showToast(styleKey, "已加入收藏");
+      }
+      renderPhone(styleKey);
+    }
+
+    function renderDetailOverlay(styleKey, memeId) {
+      const m = MEMES.find(x => x.id === memeId);
+      const ov = document.getElementById("overlay-" + styleKey);
+      if (!m || !ov) return;
+      const p = appState.phones[styleKey];
+      const isDark = p.dark;
+      const isFav = p.favs.has(m.id);
+
+      let theme;
+      if (styleKey === "paper") {
+        theme = isDark
+          ? { backdrop: "rgba(20,19,17,0.93)", card: "#1E1C19", text: "#F0EDE8", muted: "#938C82", line: "rgba(240,237,232,0.12)", primaryBg: "#F0EDE8", primaryFg: "#141311", secBg: "#1E1C19", secFg: "#F0EDE8" }
+          : { backdrop: "rgba(250,249,246,0.94)", card: "#FFFFFF", text: "#1C1917", muted: "#78716C", line: "rgba(28,25,23,0.10)", primaryBg: "#1C1917", primaryFg: "#FAF9F6", secBg: "#FFFFFF", secFg: "#1C1917" };
+      } else if (styleKey === "gallery") {
+        theme = isDark
+          ? { backdrop: "rgba(4,4,5,0.95)", card: "#161618", text: "#F5F5F7", muted: "#8E8E93", line: "rgba(255,255,255,0.12)", primaryBg: "#F5F5F7", primaryFg: "#060606", secBg: "rgba(255,255,255,0.10)", secFg: "#F5F5F7" }
+          : { backdrop: "rgba(255,255,255,0.95)", card: "#F4F4F5", text: "#09090B", muted: "#71717A", line: "rgba(9,9,11,0.10)", primaryBg: "#09090B", primaryFg: "#FFFFFF", secBg: "#F4F4F5", secFg: "#09090B" };
+      } else if (styleKey === "m3") {
+        const sc = M3_SEEDS[appState.m3Seed][isDark ? "dark" : "light"];
+        theme = { backdrop: isDark ? "rgba(16,20,17,0.93)" : "rgba(247,250,245,0.93)", card: sc.container, text: sc.text, muted: sc.muted, line: sc.outline, primaryBg: sc.primary, primaryFg: sc.onPrimary, secBg: sc.secondaryContainer, secFg: sc.onSecondaryContainer };
+      } else {
+        theme = isDark
+          ? { backdrop: "rgba(26,23,21,0.94)", card: "#26211D", text: "#F6EFE6", muted: "#A69B8E", line: "#3B332C", primaryBg: "#EE6B4D", primaryFg: "#FFFFFF", secBg: "#26211D", secFg: "#F6EFE6" }
+          : { backdrop: "rgba(253,251,245,0.94)", card: "#FFFFFF", text: "#2B2118", muted: "#857666", line: "#E5DACE", primaryBg: "#E85D3F", primaryFg: "#FFFFFF", secBg: "#FFFFFF", secFg: "#2B2118" };
+      }
+
+      const previewStageClass = m.kind === "transparent"
+        ? (isDark ? "alpha-checker-dark" : "alpha-checker-light")
+        : "";
+      const previewBg = m.kind === "transparent" ? "" : `background:${m.bg};`;
+
+      ov.classList.remove("hidden");
+      ov.innerHTML = `
+        <div onclick="closeDetail('${styleKey}')" class="w-full h-full backdrop-blur-md flex flex-col justify-between p-4 hero-zoom-enter" style="background:${theme.backdrop}; color:${theme.text};">
+          <!-- Top actions -->
+          <div class="flex items-center justify-between pt-4" onclick="event.stopPropagation()">
+            <button onclick="closeDetail('${styleKey}')" class="px-2.5 py-1 rounded-full text-xs cursor-pointer" style="background:${theme.card}; border:1px solid ${theme.line}; color:${theme.text};">← 返回</button>
+            <span class="text-[11px] font-mono tnum" style="color:${theme.muted};">${m.fmt} · ${m.size} · ${m.ratio}</span>
+            <button onclick="toggleFav('${styleKey}', ${m.id})" class="w-8 h-8 rounded-full text-sm cursor-pointer flex items-center justify-center" style="background:${theme.card}; border:1px solid ${theme.line}; color:${isFav ? '#F59E0B' : theme.muted};">${isFav ? "★" : "☆"}</button>
+          </div>
+
+          <!-- Hero Expanded Meme Preview -->
+          <div onclick="event.stopPropagation()" class="w-full max-w-[228px] mx-auto ${m.kind === 'wide' ? 'aspect-[16/10]' : 'aspect-square'} rounded-2xl overflow-hidden shadow-2xl ${previewStageClass} flex flex-col items-center justify-center p-4" style="${previewBg} border:1px solid ${theme.line}; color:${m.fg};">
+            <div class="text-xl font-bold mb-2 text-center" style="color:${m.accent || m.fg};">${m.top}</div>
+            <div class="scale-150 my-3">${renderMemeFaceSvg(m.face, m.fg, m.accent || m.fg)}</div>
+            <div class="text-xs font-medium mt-2 text-center opacity-80">${m.sub}</div>
+            ${m.kind === "transparent" ? `<div class="mt-2 text-[10px] px-2 py-0.5 rounded-full bg-black/10 text-neutral-800">透明通道 PNG · 自动衬底防隐身</div>` : ""}
+          </div>
+
+          <!-- OCR Info & Quick Send Actions -->
+          <div onclick="event.stopPropagation()" class="space-y-2.5 pb-2">
+            <div class="rounded-2xl p-3 text-xs" style="background:${theme.card}; border:1px solid ${theme.line};">
+              <div class="flex items-center justify-between mb-1">
+                <span style="color:${theme.muted};">离线 OCR · 拼音 (${m.py})</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-medium" style="background:rgba(16,185,129,0.14); color:#10B981;">已索引</span>
+              </div>
+              <div class="font-semibold">${m.title}</div>
+              <div class="text-[11px] mt-1" style="color:${theme.muted};">标签：${m.tags}</div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="showToast('${styleKey}', '${styleKey === 'sticker' ? '啪！已推至相册最新，切回秒发' : '⚡ 已推至相册最新，切回微信/QQ秒发'}'); closeDetail('${styleKey}')" class="py-2.5 rounded-xl text-xs font-semibold cursor-pointer active:scale-95 transition" style="background:${theme.primaryBg}; color:${theme.primaryFg};">
+                ⚡ 气泡秒发
+              </button>
+              <button onclick="showToast('${styleKey}', '已调起系统分享（保留 GIF 动图）'); closeDetail('${styleKey}')" class="py-2.5 rounded-xl text-xs font-semibold cursor-pointer active:scale-95 transition" style="background:${theme.secBg}; color:${theme.secFg}; border:1px solid ${theme.line};">
+                系统分享
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== SWATCHES FOOTER ====================
+    function renderSwatches(styleKey, isDark) {
+      const box = document.getElementById("swatches-" + styleKey);
+      if (!box) return;
+      let items = [];
+      if (styleKey === "paper") {
+        items = isDark
+          ? [["暖炭底", "#141311"], ["纸卡面", "#1D1B18"], ["暖墨白", "#F0EDE8"]]
+          : [["暖纸底", "#FAF9F6"], ["纯白岛", "#FFFFFF"], ["墨炭字", "#1C1917"]];
+      } else if (styleKey === "gallery") {
+        items = isDark
+          ? [["OLED黑", "#060606"], ["磨砂灰", "#18181B"], ["纯白字", "#F5F5F7"]]
+          : [["白墙底", "#FFFFFF"], ["冰灰岛", "#F4F4F5"], ["纯黑字", "#09090B"]];
+      } else if (styleKey === "m3") {
+        const sc = M3_SEEDS[appState.m3Seed][isDark ? "dark" : "light"];
+        items = [["Surface", sc.bg], ["Container", sc.container], ["Primary", sc.primary]];
+      } else {
+        items = isDark
+          ? [["深可可", "#1A1715"], ["贴纸暖", "#EE6B4D"], ["鹅黄标", "#F4B942"]]
+          : [["奶油纸", "#FDFBF5"], ["暖柿红", "#E85D3F"], ["鹅黄标", "#F4B942"]];
+      }
+
+      box.innerHTML = items.map(([label, hex]) => `
+        <div class="flex items-center gap-1.5">
+          <span class="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0" style="background:${hex};"></span>
+          <span class="text-[var(--muted-foreground)]">${label}</span>
+          <code class="font-mono text-[11px] text-[var(--foreground)]">${hex}</code>
+        </div>
+      `).join("");
+    }
+
+    // ==================== INTERACTIONS ====================
+    function onScrollPaper(el) {
+      const titleRow = document.getElementById("hdr-title-paper");
+      if (!titleRow) return;
+      titleRow.style.display = el.scrollTop > 28 ? "none" : "flex";
+    }
+
+    function setCat(styleKey, cat) {
+      appState.phones[styleKey].cat = cat;
+      renderPhone(styleKey);
+    }
+
+    function renderGridHtml(styleKey, filtered, isDark, mutedColor, borderColor, stickerEdge) {
+      const p = appState.phones[styleKey];
+      if (filtered.length === 0) {
+        const emptyText = styleKey === "sticker" ? "这页贴纸册空空如也~" : "未找到匹配的表情";
+        return `<div class="py-20 text-center text-xs" style="color:${mutedColor};">${emptyText}</div>`;
+      }
+      if (styleKey === "paper") {
+        return `<div class="grid grid-cols-4 gap-[3px]">
+          ${filtered.map(m => `
+            <button onclick="openDetail('paper', ${m.id})" class="aspect-square w-full overflow-hidden rounded-[4px] relative cursor-pointer active:scale-95 transition-transform duration-150">
+              ${renderMemeTileArtwork(m, { styleKey: "paper", isDark, isFav: p.favs.has(m.id) })}
+            </button>
+          `).join("")}
+        </div>`;
+      }
+      if (styleKey === "gallery") {
+        return `<div class="grid grid-cols-4 gap-[2px]">
+          ${filtered.map(m => `
+            <button onclick="openDetail('gallery', ${m.id})" class="aspect-square w-full overflow-hidden rounded-[2px] relative cursor-pointer active:scale-95 transition-transform duration-150">
+              ${renderMemeTileArtwork(m, { styleKey: "gallery", isDark, isFav: p.favs.has(m.id) })}
+            </button>
+          `).join("")}
+        </div>`;
+      }
+      if (styleKey === "m3") {
+        const outline = borderColor || M3_SEEDS[appState.m3Seed][isDark ? "dark" : "light"].outline;
+        return `<div class="grid grid-cols-4 gap-1.5">
+          ${filtered.map(m => `
+            <button onclick="openDetail('m3', ${m.id})" class="aspect-square w-full overflow-hidden rounded-[12px] relative cursor-pointer active:scale-95 transition-transform duration-150" style="border:1px solid ${outline};">
+              ${renderMemeTileArtwork(m, { styleKey: "m3", isDark, isFav: p.favs.has(m.id) })}
+            </button>
+          `).join("")}
+        </div>`;
+      }
+      const edge = stickerEdge || (isDark ? "#352E28" : "#FFFFFF");
+      const bdr = borderColor || (isDark ? "#3B332C" : "#E5DACE");
+      return `<div class="grid grid-cols-4 gap-2">
+        ${filtered.map(m => `
+          <button onclick="openDetail('sticker', ${m.id})" class="sticker-tile aspect-square w-full rounded-[10px] p-[2.5px] relative cursor-pointer transition-transform duration-200" style="background:${edge}; box-shadow:0 2px 6px rgba(43,33,24,${isDark ? '0.45' : '0.12'}), 0 1px 0 ${bdr};">
+            <div class="w-full h-full rounded-[7.5px] overflow-hidden relative">
+              ${renderMemeTileArtwork(m, { styleKey: "sticker", isDark, isFav: p.favs.has(m.id) })}
+            </div>
+          </button>
+        `).join("")}
+      </div>`;
+    }
+
+    function setPhoneQuery(styleKey, val, syncInput) {
+      const p = appState.phones[styleKey];
+      p.query = val;
+      const isDark = p.dark;
+      const filtered = getFilteredMemes(styleKey);
+      const wrap = document.getElementById("grid-wrap-" + styleKey);
+      const cnt = document.getElementById("count-" + styleKey);
+      const clr = document.getElementById("clear-" + styleKey);
+      const inp = document.getElementById("input-" + styleKey);
+      if (syncInput && inp) {
+        inp.value = val;
+        inp.focus();
+      }
+      if (clr) clr.classList.toggle("hidden", !val);
+      if (cnt) {
+        cnt.textContent = (styleKey === "m3" || styleKey === "sticker") ? `${filtered.length} 张` : `${filtered.length}`;
+      }
+      if (wrap) {
+        const muted = styleKey === "m3"
+          ? M3_SEEDS[appState.m3Seed][isDark ? "dark" : "light"].muted
+          : (isDark ? "#8E8E93" : "#78716C");
+        wrap.innerHTML = renderGridHtml(styleKey, filtered, isDark, muted);
+      }
+    }
+
+    function togglePhoneTheme(styleKey) {
+      appState.phones[styleKey].dark = !appState.phones[styleKey].dark;
+      appState.globalMode = "custom";
+      updateControlStyles();
+      renderPhone(styleKey);
+    }
+
+    function setGlobalMode(mode) {
+      appState.globalMode = mode;
+      if (mode === "native") {
+        appState.phones.paper.dark = false;
+        appState.phones.gallery.dark = true;
+        appState.phones.m3.dark = false;
+        appState.phones.sticker.dark = false;
+      } else {
+        const d = mode === "dark";
+        Object.keys(appState.phones).forEach(k => { appState.phones[k].dark = d; });
+      }
+      updateControlStyles();
+      renderAll();
+    }
+
+    function setFitMode(mode) {
+      appState.fitMode = mode;
+      updateControlStyles();
+      renderAll();
+    }
+
+    function setChromeMode(mode) {
+      appState.chromeMode = mode;
+      updateControlStyles();
+      renderAll();
+    }
+
+    function setM3Seed(seed) {
+      appState.m3Seed = seed;
+      updateControlStyles();
+      renderPhone("m3");
+    }
+
+    function setLayoutMode(mode) {
+      appState.layoutMode = mode;
+      const box = document.getElementById("phones-container");
+      box.className = mode === "4col" ? "layout-4col" : "layout-2col";
+      updateControlStyles();
+    }
+
+    function syncGlobalSearch(val) {
+      const clr = document.getElementById("global-search-clear");
+      const inp = document.getElementById("global-search");
+      if (inp && inp.value !== val) inp.value = val;
+      if (clr) clr.classList.toggle("hidden", !val);
+      Object.keys(appState.phones).forEach(k => { appState.phones[k].query = val; });
+      renderAll();
+    }
+
+    function showToast(styleKey, msg) {
+      const t = document.getElementById("toast-" + styleKey);
+      if (!t) return;
+      t.textContent = msg;
+      t.classList.remove("hidden");
+      if (styleKey === "sticker") {
+        t.classList.remove("stamp-pop");
+        void t.offsetWidth;
+        t.classList.add("stamp-pop");
+      }
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.add("hidden"), 2200);
+    }
+
+    function resetAll() {
+      appState.fitMode = "crop";
+      appState.chromeMode = "clean";
+      appState.m3Seed = "sage";
+      const inp = document.getElementById("global-search");
+      if (inp) inp.value = "";
+      const clr = document.getElementById("global-search-clear");
+      if (clr) clr.classList.add("hidden");
+      Object.keys(appState.phones).forEach(k => {
+        appState.phones[k].cat = "全部";
+        appState.phones[k].query = "";
+        appState.phones[k].detailId = null;
+        appState.phones[k].favs = new Set([1, 3, 4, 6, 11, 12]);
+      });
+      setGlobalMode("native");
+    }
+
+    function escapeAttr(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    }
+
+    function styleToggleBtn(id, active) {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      if (active) {
+        btn.style.background = "var(--primary)";
+        btn.style.color = "var(--primary-foreground)";
+      } else {
+        btn.style.background = "transparent";
+        btn.style.color = "var(--muted-foreground)";
+      }
+    }
+
+    function updateControlStyles() {
+      styleToggleBtn("btn-layout-4", appState.layoutMode === "4col");
+      styleToggleBtn("btn-layout-2", appState.layoutMode === "2col");
+
+      styleToggleBtn("g-mode-native", appState.globalMode === "native");
+      styleToggleBtn("g-mode-light", appState.globalMode === "light");
+      styleToggleBtn("g-mode-dark", appState.globalMode === "dark");
+
+      styleToggleBtn("g-fit-crop", appState.fitMode === "crop");
+      styleToggleBtn("g-fit-contain", appState.fitMode === "contain");
+
+      styleToggleBtn("g-chrome-clean", appState.chromeMode === "clean");
+      styleToggleBtn("g-chrome-legacy", appState.chromeMode === "legacy");
+
+      ["sage", "indigo", "terracotta", "rose"].forEach(s => {
+        const dot = document.getElementById("seed-" + s);
+        if (!dot) return;
+        dot.style.outline = appState.m3Seed === s ? "2px solid var(--foreground)" : "none";
+        dot.style.outlineOffset = "1px";
+        dot.style.transform = appState.m3Seed === s ? "scale(1.12)" : "scale(1)";
+      });
+    }
+
+    function renderAll() {
+      ["paper", "gallery", "m3", "sticker"].forEach(renderPhone);
+    }
+
+    // Boot
+    updateControlStyles();
+    renderAll();
+  </script>
+</body>
+</html>

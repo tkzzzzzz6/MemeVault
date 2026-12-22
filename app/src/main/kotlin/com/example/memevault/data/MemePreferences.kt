@@ -1,0 +1,209 @@
+package com.example.memevault.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+class MemePreferences(context: Context) {
+  private val prefs = context.applicationContext.getSharedPreferences("memevault_prefs", Context.MODE_PRIVATE)
+
+  private val _settings = MutableStateFlow(loadSettings())
+  val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+  private val _customRepos = MutableStateFlow(loadCustomRepos())
+  val customRepos: StateFlow<List<BoundGitHubRepo>> = _customRepos.asStateFlow()
+
+  private val _shareUsage = MutableStateFlow(loadShareUsage())
+  val shareUsage: StateFlow<Map<DirectShareTarget, ShareTargetUsage>> = _shareUsage.asStateFlow()
+
+  private fun loadSettings(): AppSettings {
+    val migrated = prefs.getBoolean(KEY_V3_M3_MIGRATED, false)
+    val theme = if (!migrated) {
+      prefs.edit()
+        .putString(KEY_THEME, ThemeMode.SYSTEM.name)
+        .putString(KEY_PALETTE_SEED, M3PaletteSeed.DYNAMIC.name)
+        .putString(KEY_GRID_CONTENT_MODE, GridContentMode.CONTAIN.name)
+        .putBoolean(KEY_V3_M3_MIGRATED, true)
+        .apply()
+      ThemeMode.SYSTEM
+    } else {
+      val themeName = prefs.getString(KEY_THEME, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
+      ThemeMode.entries.firstOrNull { it.name == themeName } ?: ThemeMode.SYSTEM
+    }
+    val seedName = prefs.getString(KEY_PALETTE_SEED, M3PaletteSeed.DYNAMIC.name) ?: M3PaletteSeed.DYNAMIC.name
+    val seed = M3PaletteSeed.entries.firstOrNull { it.name == seedName } ?: M3PaletteSeed.DYNAMIC
+
+    val gridModeName = prefs.getString(KEY_GRID_CONTENT_MODE, GridContentMode.CONTAIN.name) ?: GridContentMode.CONTAIN.name
+    val gridMode = GridContentMode.entries.firstOrNull { it.name == gridModeName } ?: GridContentMode.CONTAIN
+
+    val targetName = prefs.getString(KEY_DEFAULT_SHARE_TARGET, DirectShareTarget.WECHAT.name)
+      ?: DirectShareTarget.WECHAT.name
+    val defaultTarget = DirectShareTarget.entries.firstOrNull { it.name == targetName }
+      ?: DirectShareTarget.WECHAT
+
+    return AppSettings(
+      themeMode = theme,
+      paletteSeed = seed,
+      gridContentMode = gridMode,
+      defaultShareTarget = defaultTarget,
+      tapForDirectSend = prefs.getBoolean(KEY_TAP_DIRECT_SEND, false),
+      longPressDragToChat = prefs.getBoolean(KEY_LONG_PRESS_DRAG, false),
+      convertStaticToRealGif = prefs.getBoolean(KEY_CONVERT_STATIC_GIF, false),
+      animateGridGifs = prefs.getBoolean(KEY_ANIMATE_GIFS, true),
+      similarityThreshold = prefs.getInt(KEY_SIM_THRESHOLD, 8).coerceIn(0, 16)
+    )
+  }
+
+  fun update(transform: (AppSettings) -> AppSettings) {
+    val next = transform(_settings.value)
+    prefs.edit()
+      .putString(KEY_THEME, next.themeMode.name)
+      .putString(KEY_PALETTE_SEED, next.paletteSeed.name)
+      .putString(KEY_GRID_CONTENT_MODE, next.gridContentMode.name)
+      .putString(KEY_DEFAULT_SHARE_TARGET, next.defaultShareTarget.name)
+      .putBoolean(KEY_TAP_DIRECT_SEND, next.tapForDirectSend)
+      .putBoolean(KEY_LONG_PRESS_DRAG, next.longPressDragToChat)
+      .putBoolean(KEY_CONVERT_STATIC_GIF, next.convertStaticToRealGif)
+      .putBoolean(KEY_ANIMATE_GIFS, next.animateGridGifs)
+      .putInt(KEY_SIM_THRESHOLD, next.similarityThreshold)
+      .apply()
+    _settings.value = next
+  }
+
+  private fun loadCustomRepos(): List<BoundGitHubRepo> {
+    val raw = prefs.getString(KEY_CUSTOM_GITHUB_REPOS, null) ?: return emptyList()
+    return runCatching {
+      val arr = JSONArray(raw)
+      buildList {
+        for (i in 0 until arr.length()) {
+          val obj = arr.getJSONObject(i)
+          add(
+            BoundGitHubRepo(
+              id = obj.getString("id"),
+              owner = obj.getString("owner"),
+              repo = obj.getString("repo"),
+              branch = obj.optString("branch", "main"),
+              subpath = obj.optString("subpath", ""),
+              title = obj.optString("title", "${obj.getString("owner")}/${obj.getString("repo")}"),
+              emoji = obj.optString("emoji", "📦"),
+              styleTag = obj.optString("styleTag", "自定义绑定 GitHub 仓库"),
+              license = obj.optString("license", "以原仓库协议为准"),
+              bundledCount = 0,
+              isCustom = true
+            )
+          )
+        }
+      }
+    }.getOrDefault(emptyList())
+  }
+
+  fun addCustomRepo(repo: BoundGitHubRepo) {
+    val current = _customRepos.value.filterNot {
+      it.owner.equals(repo.owner, ignoreCase = true) &&
+        it.repo.equals(repo.repo, ignoreCase = true) &&
+        it.subpath.equals(repo.subpath, ignoreCase = true)
+    }
+    val next = current + repo.copy(isCustom = true)
+    saveCustomRepos(next)
+  }
+
+  fun removeCustomRepo(repoId: String) {
+    val next = _customRepos.value.filterNot { it.id == repoId }
+    saveCustomRepos(next)
+  }
+
+  private fun saveCustomRepos(list: List<BoundGitHubRepo>) {
+    val arr = JSONArray()
+    list.forEach { r ->
+      arr.put(
+        JSONObject().apply {
+          put("id", r.id)
+          put("owner", r.owner)
+          put("repo", r.repo)
+          put("branch", r.branch)
+          put("subpath", r.subpath)
+          put("title", r.title)
+          put("emoji", r.emoji)
+          put("styleTag", r.styleTag)
+          put("license", r.license)
+        }
+      )
+    }
+    prefs.edit().putString(KEY_CUSTOM_GITHUB_REPOS, arr.toString()).apply()
+    _customRepos.value = list
+  }
+
+  fun recordShareTargetUse(target: DirectShareTarget) {
+    recordShareTargetUses(listOf(target))
+  }
+
+  fun recordShareTargetUses(targets: Collection<DirectShareTarget>) {
+    val valid = targets.filter { it != DirectShareTarget.SYSTEM_CHOOSER }
+    if (valid.isEmpty()) return
+    val current = _shareUsage.value.toMutableMap()
+    val now = System.currentTimeMillis()
+    valid.forEachIndexed { idx, target ->
+      val prev = current[target] ?: ShareTargetUsage()
+      current[target] = ShareTargetUsage(
+        count = prev.count + 1,
+        lastUsedAt = now + idx
+      )
+    }
+    saveShareUsage(current)
+    _shareUsage.value = current
+  }
+
+  private fun loadShareUsage(): Map<DirectShareTarget, ShareTargetUsage> {
+    val raw = prefs.getString(KEY_SHARE_TARGET_USAGE, null) ?: return emptyMap()
+    return runCatching {
+      val root = JSONObject(raw)
+      buildMap {
+        val keys = root.keys()
+        while (keys.hasNext()) {
+          val name = keys.next()
+          val target = DirectShareTarget.entries.firstOrNull { it.name == name } ?: continue
+          val obj = root.optJSONObject(name) ?: continue
+          put(
+            target,
+            ShareTargetUsage(
+              count = obj.optInt("count", 0),
+              lastUsedAt = obj.optLong("lastUsedAt", 0L)
+            )
+          )
+        }
+      }
+    }.getOrDefault(emptyMap())
+  }
+
+  private fun saveShareUsage(map: Map<DirectShareTarget, ShareTargetUsage>) {
+    val root = JSONObject()
+    map.forEach { (target, stats) ->
+      root.put(
+        target.name,
+        JSONObject().apply {
+          put("count", stats.count)
+          put("lastUsedAt", stats.lastUsedAt)
+        }
+      )
+    }
+    prefs.edit().putString(KEY_SHARE_TARGET_USAGE, root.toString()).apply()
+  }
+
+  companion object {
+    private const val KEY_THEME = "theme_mode"
+    private const val KEY_PALETTE_SEED = "palette_seed"
+    private const val KEY_GRID_CONTENT_MODE = "grid_content_mode"
+    private const val KEY_V3_M3_MIGRATED = "v3_m3_expressive_migrated"
+    private const val KEY_DEFAULT_SHARE_TARGET = "default_share_target"
+    private const val KEY_TAP_DIRECT_SEND = "tap_for_direct_send"
+    private const val KEY_LONG_PRESS_DRAG = "long_press_drag_to_chat"
+    private const val KEY_CONVERT_STATIC_GIF = "convert_static_to_real_gif"
+    private const val KEY_ANIMATE_GIFS = "animate_grid_gifs"
+    private const val KEY_SIM_THRESHOLD = "similarity_threshold"
+    private const val KEY_CUSTOM_GITHUB_REPOS = "custom_github_repos"
+    private const val KEY_SHARE_TARGET_USAGE = "share_target_usage_v1"
+  }
+}

@@ -1,0 +1,302 @@
+{
+  "version": 1,
+  "generatedFrom": "Real GitHub anime & AI-chibi sticker repositories",
+  "repos": [
+    {
+      "id": "dafeiyu",
+      "owner": "aliccc1315",
+      "repo": "dafeiyu-stickers",
+      "branch": "main",
+      "subpath": "stickers",
+      "title": "大肥鱼 · DeepSeek 鲸鱼娘",
+      "emoji": "🐳",
+      "styleTag": "AI 动漫小人 · 带中文配文 + GIF",
+      "license": "MIT (素材源自 PC2005-cloud/dsh-pet)",
+      "url": "https://github.com/aliccc1315/dafeiyu-stickers"
+    },
+    {
+      "id": "seio",
+      "owner": "AstrBotDevs",
+      "repo": "astrbot-seio-stickers",
+      "branch": "main",
+      "subpath": "stickers",
+      "title": "seio 娘 · AstrBot 动态贴纸",
+      "emoji": "✨",
+      "styleTag": "AI 动漫少女 · 透明底 GIF 动图",
+      "license": "非商用 · 自由下载分发 (画师 @失效药片)",
+      "url": "https://github.com/AstrBotDevs/astrbot-seio-stickers"
+    },
+    {
+      "id": "dragon-girl",
+      "owner": "arccat-114",
+      "repo": "gpt-dragon-girl-stickers",
+      "branch": "main",
+      "subpath": "media/chibi",
+      "title": "GPT 白龙娘 · Q版贴纸",
+      "emoji": "🐉",
+      "styleTag": "AI 动漫小人 · Q版透明 PNG",
+      "license": "非商用署名 (原设 ZipZipPipe《AI娘化》)",
+      "url": "https://github.com/arccat-114/gpt-dragon-girl-stickers"
+    },
+    {
+      "id": "hi3",
+      "owner": "walinejs",
+      "repo": "emojis",
+      "branch": "main",
+      "subpath": "hoyoverse-hi3",
+      "title": "崩坏3 · Q版动漫角色",
+      "emoji": "⚡",
+      "styleTag": "动漫游戏 Q版 · 轻量 WebP",
+      "license": "开源社区表情整理 (walinejs/emojis)",
+      "url": "https://github.com/walinejs/emojis/tree/main/hoyoverse-hi3"
+    },
+    {
+      "id": "hiyori",
+      "owner": "NooAcc",
+      "repo": "astrbot-meme-IzumiHiyori",
+      "branch": "main",
+      "subpath": "memes/happy",
+      "title": "和泉妃爱 · 动漫人物",
+      "emoji": "🎀",
+      "styleTag": "动漫少女角色 · 语义分类 PNG",
+      "license": "CC-BY-NC-SA-4.0",
+      "url": "https://github.com/NooAcc/astrbot-meme-IzumiHiyori"
+    }
+  ],
+  "items": [
+    {
+      "repoId": "dafeiyu",
+      "asset": "dafeiyu_thinking_1.png",
+      "url": "https://raw.githubusercontent.com/aliccc1315/dafeiyu-stickers/717d0cb7b403758c4f054ef72dee9adf9ff9fae3/stickers/thinking_1.png",
+      "name": "让本鱼想想",
+      "tags": "大肥鱼 鲸鱼娘 思考 想想 AI小人",
+      "format": "PNG",
+      "size": 42538
+    },
+    {
+      "repoId": "dafeiyu",
+      "asset": "dafeiyu_thinking_2.png",
+      "url": "https://raw.githubusercontent.com/aliccc1315/dafeiyu-stickers/717d0cb7b403758c4f054ef72dee9adf9ff9fae3/stickers/thinking_2.png",
+      "name": "这需求狗都不做",
+      "tags": "大肥鱼 鲸鱼娘 吐槽 需求 打工",
+      "format": "PNG",
+      "size": 45378
+    },
+    {
+      "repoId": "dafeiyu",
+      "asset": "dafeiyu_success_1.png",
+      "url": "https://raw.githubusercontent.com/aliccc1315/dafeiyu-stickers/717d0cb7b403758c4f054ef72dee9adf9ff9fae3/stickers/success_1.png",
+      "name": "搞定 夸我",
+      "tags": "大肥鱼 鲸鱼娘 搞定 成功 夸我",
+      "format": "PNG",
+      "size": 63439
+    },
+    {
+      "repoId": "dafeiyu",
+      "asset": "dafeiyu_idle_stretch_1.png",
+      "url": "https://raw.githubusercontent.com/aliccc1315/dafeiyu-stickers/717d0cb7b403758c4f054ef72dee9adf9ff9fae3/stickers/idle_stretch_1.png",
+      "name": "别催 在摸了",
+      "tags": "大肥鱼 鲸鱼娘 摸鱼 别催",
+      "format": "PNG",
+      "size": 43913
+    },
+    {
+      "repoId": "dafeiyu",
+      "asset": "dafeiyu_error_1.png",
+      "url": "https://raw.githubusercontent.com/aliccc1315/dafeiyu-stickers/717d0cb7b403758c4f054ef72dee9adf9ff9fae3/stickers/error_1.png",
+      "name": "呜 这锅我不背",
+      "tags": "大肥鱼 鲸鱼娘 报错 甩锅 委屈",
+      "format": "PNG",
+      "size": 46502
+    },
+    {
+      "repoId": "dafeiyu",
+      "asset": "dafeiyu_working_1.png",
+      "url": "https://raw.githubusercontent.com/aliccc1315/dafeiyu-stickers/717d0cb7b403758c4f054ef72dee9adf9ff9fae3/stickers/working_1.png",
+      "name": "忙 勿扰",
+      "tags": "大肥鱼 鲸鱼娘 加班 忙碌 勿扰",
+      "format": "PNG",
+      "size": 44190
+    },
+    {
+      "repoId": "dafeiyu",
+      "asset": "dafeiyu_eat_token_1.png",
+      "url": "https://raw.githubusercontent.com/aliccc1315/dafeiyu-stickers/717d0cb7b403758c4f054ef72dee9adf9ff9fae3/stickers/eat_token_1.png",
+      "name": "白饭 token",
+      "tags": "大肥鱼 鲸鱼娘 干饭 token AI",
+      "format": "PNG",
+      "size": 52127
+    },
+    {
+      "repoId": "dafeiyu",
+      "asset": "dafeiyu_idle_yawn_1.png",
+      "url": "https://raw.githubusercontent.com/aliccc1315/dafeiyu-stickers/717d0cb7b403758c4f054ef72dee9adf9ff9fae3/stickers/idle_yawn_1.png",
+      "name": "困了 闭嘴",
+      "tags": "大肥鱼 鲸鱼娘 困了 睡觉 打哈欠",
+      "format": "PNG",
+      "size": 44922
+    },
+    {
+      "repoId": "dafeiyu",
+      "asset": "dafeiyu_head_pat.gif",
+      "url": "https://raw.githubusercontent.com/aliccc1315/dafeiyu-stickers/717d0cb7b403758c4f054ef72dee9adf9ff9fae3/stickers/head_pat.gif",
+      "name": "摸头收费 一次五毛",
+      "tags": "大肥鱼 鲸鱼娘 摸头 动图 GIF",
+      "format": "GIF",
+      "size": 394324
+    },
+    {
+      "repoId": "dafeiyu",
+      "asset": "dafeiyu_poke.gif",
+      "url": "https://raw.githubusercontent.com/aliccc1315/dafeiyu-stickers/717d0cb7b403758c4f054ef72dee9adf9ff9fae3/stickers/poke.gif",
+      "name": "戳我干嘛",
+      "tags": "大肥鱼 鲸鱼娘 戳一戳 动图 GIF",
+      "format": "GIF",
+      "size": 389812
+    },
+    {
+      "repoId": "seio",
+      "asset": "seio_042_jail.gif",
+      "url": "https://raw.githubusercontent.com/AstrBotDevs/astrbot-seio-stickers/f49a005e2045935b61e3fdb7a695e99d13f0d5f0/stickers/042_%E5%9D%90%E7%89%A22.gif",
+      "name": "seio娘 坐牢",
+      "tags": "seio 动漫少女 坐牢 委屈 动图",
+      "format": "GIF",
+      "size": 359015
+    },
+    {
+      "repoId": "seio",
+      "asset": "seio_203_water.gif",
+      "url": "https://raw.githubusercontent.com/AstrBotDevs/astrbot-seio-stickers/f49a005e2045935b61e3fdb7a695e99d13f0d5f0/stickers/203_%E8%A1%A5%E6%B0%B4.gif",
+      "name": "seio娘 补水",
+      "tags": "seio 动漫少女 喝水 补水 动图",
+      "format": "GIF",
+      "size": 375942
+    },
+    {
+      "repoId": "seio",
+      "asset": "seio_273_clap.gif",
+      "url": "https://raw.githubusercontent.com/AstrBotDevs/astrbot-seio-stickers/f49a005e2045935b61e3fdb7a695e99d13f0d5f0/stickers/273_%E9%BC%93%E6%8E%8C2.gif",
+      "name": "seio娘 鼓掌",
+      "tags": "seio 动漫少女 鼓掌 夸夸 庆祝 动图",
+      "format": "GIF",
+      "size": 439996
+    },
+    {
+      "repoId": "seio",
+      "asset": "seio_137_scared.gif",
+      "url": "https://raw.githubusercontent.com/AstrBotDevs/astrbot-seio-stickers/f49a005e2045935b61e3fdb7a695e99d13f0d5f0/stickers/137_%E5%AE%B3%E6%80%951.gif",
+      "name": "seio娘 害怕",
+      "tags": "seio 动漫少女 害怕 发抖 动图",
+      "format": "GIF",
+      "size": 428762
+    },
+    {
+      "repoId": "dragon-girl",
+      "asset": "dragon_chibi_ok.png",
+      "url": "https://raw.githubusercontent.com/arccat-114/gpt-dragon-girl-stickers/8c3cc1ec3fdbf6c7c3cb1bbbae7e4bcb765fb510/media/chibi/chibi-ok.png",
+      "name": "白龙娘 好的OK",
+      "tags": "白龙娘 GPT 好的 确认 收到 ok Q版",
+      "format": "PNG",
+      "size": 438573
+    },
+    {
+      "repoId": "dragon-girl",
+      "asset": "dragon_chibi_yay.png",
+      "url": "https://raw.githubusercontent.com/arccat-114/gpt-dragon-girl-stickers/8c3cc1ec3fdbf6c7c3cb1bbbae7e4bcb765fb510/media/chibi/chibi-yay.png",
+      "name": "白龙娘 好耶",
+      "tags": "白龙娘 GPT 开心 好耶 庆祝 Q版",
+      "format": "PNG",
+      "size": 439770
+    },
+    {
+      "repoId": "dragon-girl",
+      "asset": "dragon_chibi_hi.png",
+      "url": "https://raw.githubusercontent.com/arccat-114/gpt-dragon-girl-stickers/8c3cc1ec3fdbf6c7c3cb1bbbae7e4bcb765fb510/media/chibi/chibi-hi.png",
+      "name": "白龙娘 打招呼",
+      "tags": "白龙娘 GPT 你好 哈喽 hi Q版",
+      "format": "PNG",
+      "size": 302617
+    },
+    {
+      "repoId": "dragon-girl",
+      "asset": "dragon_chibi_oh_wow.png",
+      "url": "https://raw.githubusercontent.com/arccat-114/gpt-dragon-girl-stickers/8c3cc1ec3fdbf6c7c3cb1bbbae7e4bcb765fb510/media/chibi/chibi-oh-wow.png",
+      "name": "白龙娘 哇哦震惊",
+      "tags": "白龙娘 GPT 震惊 惊讶 哇哦 wow Q版",
+      "format": "PNG",
+      "size": 302180
+    },
+    {
+      "repoId": "hi3",
+      "asset": "hi3_cheer.webp",
+      "url": "https://raw.githubusercontent.com/walinejs/emojis/b10c0abfdb7c52365d8f5a46b730ab9130de173f/hoyoverse-hi3/hi3_cheer.webp",
+      "name": "崩坏3 加油欢呼",
+      "tags": "崩坏3 动漫 Q版 加油 欢呼 开心",
+      "format": "WEBP",
+      "size": 31026
+    },
+    {
+      "repoId": "hi3",
+      "asset": "hi3_angry.webp",
+      "url": "https://raw.githubusercontent.com/walinejs/emojis/b10c0abfdb7c52365d8f5a46b730ab9130de173f/hoyoverse-hi3/hi3_angry.webp",
+      "name": "崩坏3 生气",
+      "tags": "崩坏3 动漫 Q版 生气 傲娇 哼",
+      "format": "WEBP",
+      "size": 30090
+    },
+    {
+      "repoId": "hi3",
+      "asset": "hi3_afraid.webp",
+      "url": "https://raw.githubusercontent.com/walinejs/emojis/b10c0abfdb7c52365d8f5a46b730ab9130de173f/hoyoverse-hi3/hi3_afraid.webp",
+      "name": "崩坏3 害怕",
+      "tags": "崩坏3 动漫 Q版 害怕 慌张",
+      "format": "WEBP",
+      "size": 33048
+    },
+    {
+      "repoId": "hi3",
+      "asset": "hi3_bye.webp",
+      "url": "https://raw.githubusercontent.com/walinejs/emojis/b10c0abfdb7c52365d8f5a46b730ab9130de173f/hoyoverse-hi3/hi3_bye.webp",
+      "name": "崩坏3 再见拜拜",
+      "tags": "崩坏3 动漫 Q版 再见 拜拜 下班",
+      "format": "WEBP",
+      "size": 17896
+    },
+    {
+      "repoId": "hiyori",
+      "asset": "hiyori_happy_1.png",
+      "url": "https://raw.githubusercontent.com/NooAcc/astrbot-meme-IzumiHiyori/e6531075700b5e28070d238bf35a2e85d86a6f8d/memes/happy/AgAD1QMAAh80SVQ.png",
+      "name": "和泉妃爱 开心",
+      "tags": "和泉妃爱 动漫人物 开心 微笑 萌",
+      "format": "WEBP",
+      "size": 32606
+    },
+    {
+      "repoId": "hiyori",
+      "asset": "hiyori_happy_2.png",
+      "url": "https://raw.githubusercontent.com/NooAcc/astrbot-meme-IzumiHiyori/e6531075700b5e28070d238bf35a2e85d86a6f8d/memes/happy/AgADPQUAAhDLQFQ.png",
+      "name": "和泉妃爱 嘻嘻",
+      "tags": "和泉妃爱 动漫人物 嘻嘻 贴贴 可爱",
+      "format": "WEBP",
+      "size": 26342
+    },
+    {
+      "repoId": "hiyori",
+      "asset": "hiyori_surprised_1.png",
+      "url": "https://raw.githubusercontent.com/NooAcc/astrbot-meme-IzumiHiyori/e6531075700b5e28070d238bf35a2e85d86a6f8d/memes/surprised/AgAD0wQAAv0hSVQ.png",
+      "name": "和泉妃爱 震惊",
+      "tags": "和泉妃爱 动漫人物 震惊 惊讶 吃瓜",
+      "format": "WEBP",
+      "size": 26728
+    },
+    {
+      "repoId": "hiyori",
+      "asset": "hiyori_surprised_2.png",
+      "url": "https://raw.githubusercontent.com/NooAcc/astrbot-meme-IzumiHiyori/e6531075700b5e28070d238bf35a2e85d86a6f8d/memes/surprised/AgADHxQAAmLgyFQ.png",
+      "name": "和泉妃爱 愣住",
+      "tags": "和泉妃爱 动漫人物 愣住 问号 疑惑",
+      "format": "WEBP",
+      "size": 16556
+    }
+  ]
+}

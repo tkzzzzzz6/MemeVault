@@ -1,0 +1,288 @@
+package com.example.memevault.data
+
+enum class OcrStatus(val value: Int) {
+  PENDING(0),
+  DONE(1),
+  EMPTY(2),
+  FAILED(3);
+
+  companion object {
+    fun fromInt(v: Int): OcrStatus = entries.firstOrNull { it.value == v } ?: PENDING
+  }
+}
+
+enum class SortMode(val label: String) {
+  RECENT_ADDED("最新入库"),
+  MOST_USED("最常使用"),
+  RECENT_USED("最近发送"),
+  NAME_ASC("名称排序")
+}
+
+enum class ThemeMode(val label: String) {
+  SYSTEM("跟随系统"),
+  LIGHT("浅色"),
+  DARK("深色")
+}
+
+enum class M3PaletteSeed(val label: String, val previewHex: Long) {
+  DYNAMIC("跟随壁纸", 0xFF3D6649),
+  SAGE("鼠尾草绿", 0xFF3D6649),
+  INDIGO("暮光靛蓝", 0xFF475896),
+  TERRACOTTA("暖陶橘", 0xFF964932),
+  ROSE("柔雾樱", 0xFF8A4660)
+}
+
+enum class GridContentMode(val label: String) {
+  CONTAIN("完整留白"),
+  CROP("满铺裁切")
+}
+
+enum class DirectShareTarget(
+  val label: String,
+  val packageName: String,
+  val activityClass: String = "",
+  val altPackages: List<String> = emptyList()
+) {
+  WECHAT("微信", "com.tencent.mm", "com.tencent.mm.ui.tools.ShareImgUI"),
+  QQ("QQ", "com.tencent.mobileqq", "com.tencent.mobileqq.activity.JumpActivity"),
+  TIM("TIM", "com.tencent.tim", "com.tencent.mobileqq.activity.JumpActivity"),
+  WEWORK("企业微信", "com.tencent.wework", "com.tencent.wework.launch.AppSchemeLaunchActivity"),
+  DINGTALK("钉钉", "com.alibaba.android.rimet", "com.alibaba.android.rimet.biz.BokuiActivity"),
+  FEISHU("飞书", "com.ss.android.lark"),
+  TELEGRAM(
+    "Telegram",
+    "org.telegram.messenger",
+    "org.telegram.ui.LaunchActivity",
+    altPackages = listOf("org.telegram.messenger.web")
+  ),
+  DISCORD("Discord", "com.discord", "com.discord.share.ShareActivity"),
+  KOOK("KOOK", "cn.kaiheila"),
+  WHATSAPP("WhatsApp", "com.whatsapp"),
+  LINE("LINE", "jp.naver.line.android"),
+  SLACK("Slack", "com.Slack"),
+  XIAOHONGSHU("小红书", "com.xingin.xhs"),
+  WEIBO("微博", "com.sina.weibo", "com.sina.weibo.composerinde.ComposerDispatchActivity"),
+  BILIBILI("B站", "tv.danmaku.bili"),
+  X_TWITTER("X", "com.twitter.android"),
+  INSTAGRAM("Instagram", "com.instagram.android"),
+  REDDIT("Reddit", "com.reddit.frontpage"),
+  LOCALSEND("LocalSend", "org.localsend.localsend_app"),
+  COLOROS_DOCK(
+    "中转站",
+    "com.coloros.smartsidebar",
+    "com.oplus.smartsidebar.panelview.transferdock.view.TransferDockReceiveActivity"
+  ),
+  SYSTEM_CHOOSER("系统分享", "", "")
+}
+
+data class ShareTargetUsage(
+  val count: Int = 0,
+  val lastUsedAt: Long = 0L
+)
+
+enum class ChatImportSource(
+  val label: String,
+  val shareTarget: DirectShareTarget?,
+  val emoji: String
+) {
+  WECHAT("微信", DirectShareTarget.WECHAT, "💬"),
+  QQ("QQ", DirectShareTarget.QQ, "🐧"),
+  TIM("TIM", DirectShareTarget.TIM, "💼"),
+  TELEGRAM("Telegram", DirectShareTarget.TELEGRAM, "✈️"),
+  DISCORD("Discord", DirectShareTarget.DISCORD, "🎮"),
+  WHATSAPP("WhatsApp", DirectShareTarget.WHATSAPP, "📱"),
+  FEISHU("飞书", DirectShareTarget.FEISHU, "🪶"),
+  WEWORK("企业微信", DirectShareTarget.WEWORK, "🏢"),
+  DINGTALK("钉钉", DirectShareTarget.DINGTALK, "🔔"),
+  LINE("LINE", DirectShareTarget.LINE, "💚"),
+  KOOK("KOOK", DirectShareTarget.KOOK, "🎧"),
+  BILIBILI("B站", DirectShareTarget.BILIBILI, "📺"),
+  XIAOHONGSHU("小红书", DirectShareTarget.XIAOHONGSHU, "📕"),
+  WEIBO("微博", DirectShareTarget.WEIBO, "🔥"),
+  X_TWITTER("X", DirectShareTarget.X_TWITTER, "✖️"),
+  PIXIV("Pixiv", null, "🎨"),
+  STICKERS("贴纸与下载", null, "✨"),
+  OTHER_CHAT("其他应用", null, "📥");
+
+  val collectionName: String get() = "来自 $label"
+}
+
+enum class MediaAccessLevel {
+  NONE,
+  PARTIAL,
+  FULL
+}
+
+data class ChatMediaCandidate(
+  val mediaId: Long,
+  val uriString: String,
+  val displayName: String,
+  val mimeType: String,
+  val width: Int,
+  val height: Int,
+  val fileSize: Long,
+  val dateModifiedSec: Long,
+  val source: ChatImportSource,
+  val folderLabel: String,
+  val isLikelyMeme: Boolean
+) {
+  val isAnimatedFormat: Boolean
+    get() = mimeType.equals("image/gif", ignoreCase = true) ||
+      displayName.endsWith(".gif", ignoreCase = true)
+}
+
+enum class ShizukuState {
+  NOT_INSTALLED,
+  NOT_RUNNING,
+  NEEDS_PERMISSION,
+  READY
+}
+
+data class ShizukuCacheEntry(
+  val path: String,
+  val size: Long,
+  val modifiedSec: Long,
+  val root: String,
+  val source: ChatImportSource,
+  val categoryLabel: String,
+  val folderLabel: String
+) {
+  val fileName: String get() = path.substringAfterLast('/')
+}
+
+sealed interface FilterMode {
+  data object All : FilterMode
+  data object Favorites : FilterMode
+  data object Recent : FilterMode
+  data object Animated : FilterMode
+  data object Ungrouped : FilterMode
+  data class ByCollection(val collectionId: Long) : FilterMode
+}
+
+data class MemeItem(
+  val id: Long,
+  val fileName: String,
+  val displayName: String,
+  val mimeType: String,
+  val isAnimated: Boolean,
+  val width: Int,
+  val height: Int,
+  val fileSize: Long,
+  val sha256: String,
+  val pHash: Long,
+  val ocrText: String,
+  val pinyinFull: String,
+  val pinyinInitials: String,
+  val tags: String,
+  val isFavorite: Boolean,
+  val useCount: Int,
+  val lastUsedAt: Long,
+  val createdAt: Long,
+  val ocrStatus: OcrStatus,
+  val collectionIds: Set<Long> = emptySet()
+) {
+  /** Compact caption used for accessibility and sorting. */
+  val cardTitle: String
+    get() {
+      if (displayName.isNotBlank()) return displayName
+      val ocrLine = ocrText.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+      if (!ocrLine.isNullOrBlank()) return ocrLine.take(18)
+      val tag = tags.split(',', '，', ' ').firstOrNull { it.isNotBlank() }
+      if (!tag.isNullOrBlank()) return "#$tag"
+      return fileName.substringBeforeLast('.')
+    }
+
+  val formatBadge: String
+    get() = when {
+      mimeType.equals("image/gif", ignoreCase = true) -> "GIF"
+      mimeType.equals("image/webp", ignoreCase = true) && isAnimated -> "动图"
+      else -> ""
+    }
+
+  /** Multi-term AND search across display name, OCR text, tags, full pinyin & pinyin initials. */
+  fun matchesQuery(rawQuery: String): Boolean {
+    val tokens = rawQuery.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return true
+    val nameLower = displayName.lowercase()
+    val ocrLower = ocrText.lowercase()
+    val tagsLower = tags.lowercase()
+    val fileLower = fileName.lowercase()
+    return tokens.all { token ->
+      nameLower.contains(token) ||
+        ocrLower.contains(token) ||
+        tagsLower.contains(token) ||
+        pinyinFull.contains(token) ||
+        pinyinInitials.contains(token) ||
+        fileLower.contains(token)
+    }
+  }
+}
+
+data class MemeCollection(
+  val id: Long,
+  val name: String,
+  val emoji: String,
+  val createdAt: Long,
+  val memeCount: Int = 0
+)
+
+data class BoundGitHubRepo(
+  val id: String,
+  val owner: String,
+  val repo: String,
+  val branch: String = "main",
+  val subpath: String = "",
+  val title: String,
+  val emoji: String = "📦",
+  val styleTag: String = "GitHub 表情包仓库",
+  val license: String = "以原仓库协议为准",
+  val bundledCount: Int = 0,
+  val isCustom: Boolean = false
+) {
+  val repoSlug: String get() = "$owner/$repo"
+  val htmlUrl: String
+    get() = if (subpath.isBlank()) {
+      "https://github.com/$owner/$repo"
+    } else {
+      "https://github.com/$owner/$repo/tree/$branch/$subpath"
+    }
+}
+
+data class RepoSyncProgress(
+  val isRunning: Boolean = false,
+  val repoId: String = "",
+  val repoTitle: String = "",
+  val completed: Int = 0,
+  val total: Int = 0
+)
+
+data class SimilarGroup(
+  val id: Int,
+  val memes: List<MemeItem>,
+  val maxDistance: Int
+)
+
+data class ImportResult(
+  val imported: Int,
+  val duplicates: Int,
+  val failed: Int,
+  val errorMessage: String? = null
+)
+
+data class OcrProgress(
+  val isRunning: Boolean = false,
+  val completed: Int = 0,
+  val total: Int = 0
+)
+
+data class AppSettings(
+  val themeMode: ThemeMode = ThemeMode.SYSTEM,
+  val paletteSeed: M3PaletteSeed = M3PaletteSeed.DYNAMIC,
+  val gridContentMode: GridContentMode = GridContentMode.CONTAIN,
+  val defaultShareTarget: DirectShareTarget = DirectShareTarget.WECHAT,
+  val tapForDirectSend: Boolean = false,
+  val longPressDragToChat: Boolean = false,
+  val convertStaticToRealGif: Boolean = false,
+  val animateGridGifs: Boolean = true,
+  val similarityThreshold: Int = 8
+)
