@@ -20,6 +20,35 @@
 
 ---
 
+## 实机截图
+
+> 实机环境：OnePlus PKG110（Android 16 · ColorOS · 深色模式 · 120Hz）
+
+<table align="center">
+  <tr>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/01_home.webp" alt="主界面瀑布流与拼音秒搜" width="210" />
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/02_viewer.webp" alt="大图无边框预览与原生图标一键直发" width="210" />
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/03_import.webp" alt="全渠道导入与 Shizuku 深度缓存" width="210" />
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/04_github.webp" alt="GitHub 真实开源动漫表情仓库" width="210" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><strong>主界面与拼音秒搜</strong><br /><sub>M3 Expressive 无边框瀑布流</sub></td>
+    <td align="center"><strong>大图一键直发</strong><br /><sub>20+ 聊天软件原生图标高频排序</sub></td>
+    <td align="center"><strong>全渠道表情导入</strong><br /><sub>Shizuku 缓存 · SAF .dat · .zip</sub></td>
+    <td align="center"><strong>GitHub 动漫仓库</strong><br /><sub>内置开源贴纸包与自定义绑定</sub></td>
+  </tr>
+</table>
+
+---
+
 ## 核心功能
 
 - **零描边 Material 3 Expressive 现代界面 + 120Hz 流畅动效**
