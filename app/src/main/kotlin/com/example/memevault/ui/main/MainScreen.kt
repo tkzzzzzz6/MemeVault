@@ -128,19 +128,28 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
   val snackbarHostState = remember { SnackbarHostState() }
   val context = LocalContext.current
 
-  // Keep the most recent viewer meme & subpage cached so exit spring animations never flash empty
+  // Keep the most recent viewer meme, subpage & pack detail cached so exit spring animations never flash empty
   var activeViewerMeme by remember { mutableStateOf<MemeItem?>(null) }
   var lastSubpage by remember { mutableStateOf<AppDestination>(AppDestination.Settings) }
+  var lastPackRepo by remember { mutableStateOf<com.example.memevault.data.BoundGitHubRepo?>(null) }
 
   val currentViewerMeme = (state.destination as? AppDestination.Viewer)?.let { state.findMemeById(it.memeId) }
   if (currentViewerMeme != null) {
     activeViewerMeme = currentViewerMeme
   }
+  val currentPackRepo = (state.destination as? AppDestination.PackDetail)?.let { dest ->
+    state.boundRepos.firstOrNull { it.id == dest.repoId }
+  }
+  if (currentPackRepo != null) {
+    lastPackRepo = currentPackRepo
+  }
+  val isPackDetailOpen = currentPackRepo != null
   val isSubpageOpen = state.destination == AppDestination.ChatImport ||
     state.destination == AppDestination.SimilarCleanup ||
     state.destination == AppDestination.GitHubRepos ||
-    state.destination == AppDestination.Settings
-  if (isSubpageOpen) {
+    state.destination == AppDestination.Settings ||
+    isPackDetailOpen
+  if (isSubpageOpen && !isPackDetailOpen) {
     lastSubpage = state.destination
   }
 
@@ -207,12 +216,16 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
     viewModel.clearSelection()
   }
 
-  // Predictive Back gesture progress for subpages (SimilarCleanup / GitHubRepos / Settings)
+  // Predictive Back gesture progress for subpages & stacked Pack Detail browser
   val subpageBackProgress = remember { Animatable(0f) }
+  val packDetailBackProgress = remember { Animatable(0f) }
   LaunchedEffect(isSubpageOpen) {
     if (isSubpageOpen) subpageBackProgress.snapTo(0f)
   }
-  PredictiveBackHandler(enabled = isSubpageOpen) { progressFlow ->
+  LaunchedEffect(isPackDetailOpen) {
+    if (isPackDetailOpen) packDetailBackProgress.snapTo(0f)
+  }
+  PredictiveBackHandler(enabled = isSubpageOpen && !isPackDetailOpen) { progressFlow ->
     try {
       progressFlow.collect { event ->
         subpageBackProgress.snapTo(event.progress)
@@ -220,6 +233,16 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
       viewModel.navigateBackToGallery()
     } catch (_: CancellationException) {
       subpageBackProgress.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 500f))
+    }
+  }
+  PredictiveBackHandler(enabled = isPackDetailOpen) { progressFlow ->
+    try {
+      progressFlow.collect { event ->
+        packDetailBackProgress.snapTo(event.progress)
+      }
+      viewModel.navigateBackFromPackDetail()
+    } catch (_: CancellationException) {
+      packDetailBackProgress.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 500f))
     }
   }
 
@@ -357,16 +380,18 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
           }
 
           AppDestination.GitHubRepos -> {
-            GitHubReposScreen(
+            MemePlazaScreen(
               repos = state.boundRepos,
+              importedCountByRepoId = state.packImportedCounts,
               registryState = state.registryState,
               syncProgress = state.repoSyncProgress,
               isImporting = state.isImporting,
               bundledTotal = state.bundledTestCount,
               onRefreshRegistry = { viewModel.refreshMemeRegistry(force = true) },
+              onOpenPackDetail = { repo -> viewModel.openPackDetail(repo) },
               onImportAllBundled = { viewModel.importBundledGitHubPack(repoId = null, navigateToGallery = true) },
-              onImportSingleBundled = { repoId -> viewModel.importBundledGitHubPack(repoId = repoId) },
-              onSyncOnline = { repo -> viewModel.syncOnlineFromGitHubRepo(repo) },
+              onQuickImportPack = { repo -> viewModel.syncOnlineFromGitHubRepo(repo) },
+              onCancelSync = { viewModel.cancelActiveRepoSync() },
               onOpenBindDialog = { viewModel.setShowBindRepoDialog(true) },
               onUnbindCustomRepo = { repoId -> viewModel.unbindCustomGitHubRepo(repoId) },
               onBack = { viewModel.navigateBackToGallery() }
@@ -393,6 +418,47 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
           }
 
           else -> Unit
+        }
+      }
+    }
+
+    // 4. STACKED PACK DETAIL BROWSER (keeps MemePlazaScreen mounted underneath with 100% preserved scroll!)
+    AnimatedVisibility(
+      visible = isPackDetailOpen,
+      enter = slideInHorizontally(
+        animationSpec = spring(dampingRatio = 0.90f, stiffness = 480f)
+      ) { (it * 0.24f).toInt() } + fadeIn(tween(150)),
+      exit = slideOutHorizontally(
+        animationSpec = spring(dampingRatio = 0.95f, stiffness = 540f)
+      ) { (it * 0.28f).toInt() } + fadeOut(tween(130))
+    ) {
+      lastPackRepo?.let { packRepo ->
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+              val p = packDetailBackProgress.value
+              if (p > 0f) {
+                val s = 1f - p * 0.08f
+                scaleX = s
+                scaleY = s
+                translationX = size.width * 0.12f * p
+                alpha = 1f - p * 0.18f
+              }
+            }
+        ) {
+          PackDetailScreen(
+            repo = packRepo,
+            detailState = state.packDetailState,
+            importedRemoteKeys = state.importedRemoteKeys,
+            syncProgress = state.repoSyncProgress,
+            isImporting = state.isImporting,
+            onRefresh = { viewModel.refreshPackDetail(packRepo) },
+            onImportSelected = { stickers -> viewModel.importSelectedPackStickers(packRepo, stickers) },
+            onCancelSync = { viewModel.cancelActiveRepoSync() },
+            onUnbindCustomRepo = { repoId -> viewModel.unbindCustomGitHubRepo(repoId) },
+            onBack = { viewModel.navigateBackFromPackDetail() }
+          )
         }
       }
     }

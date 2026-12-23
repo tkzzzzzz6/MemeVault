@@ -263,6 +263,31 @@ data class RegistrySyncState(
   val errorMessage: String? = null
 )
 
+data class RemotePackSticker(
+  val remoteKey: String,
+  val fileName: String,
+  val repoPath: String,
+  val category: String,
+  val sizeBytes: Long,
+  val isAnimated: Boolean,
+  val candidateUrls: List<String>,
+  val bundledAssetPath: String? = null,
+  val bundledDisplayName: String? = null,
+  val bundledTags: String? = null
+) {
+  val cacheExt: String
+    get() = fileName.substringAfterLast('.', "png").lowercase()
+      .takeIf { it in setOf("png", "gif", "webp", "jpg", "jpeg") } ?: "png"
+}
+
+data class PackDetailState(
+  val repoId: String = "",
+  val isLoading: Boolean = false,
+  val stickers: List<RemotePackSticker> = emptyList(),
+  val sourceLabel: String = "",
+  val errorMessage: String? = null
+)
+
 data class RepoSyncProgress(
   val isRunning: Boolean = false,
   val repoId: String = "",

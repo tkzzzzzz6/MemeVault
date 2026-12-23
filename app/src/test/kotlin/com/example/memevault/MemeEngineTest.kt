@@ -163,6 +163,45 @@ class MemeEngineTest {
   }
 
   @Test
+  fun fullPackParsers_extractSubfolderCategoriesAndEnforce25MbCap() {
+    val repo = GitHubMemePackSource.parseGitHubRepoSpec("NooAcc/astrbot-meme-IzumiHiyori", customSubpath = "memes")!!
+    val jsDelivrJson = """
+      {
+        "files": [
+          { "name": "/README.md", "size": 1200 },
+          { "name": "/memes/happy/a1.png", "size": 32000 },
+          { "name": "/memes/surprised/b2.gif", "size": 8400000 },
+          { "name": "/memes/angry/huge.gif", "size": 27000000 },
+          { "name": "/memes/preview.png", "size": 50000 }
+        ]
+      }
+    """.trimIndent()
+    val fromJsDelivr = GitHubMemePackSource.parseJsDelivrFlatFilesJson(jsDelivrJson, repo)
+    assertEquals(2, fromJsDelivr.size)
+    assertEquals("happy", fromJsDelivr[0].category)
+    assertFalse(fromJsDelivr[0].isAnimated)
+    assertEquals("surprised", fromJsDelivr[1].category)
+    assertTrue(fromJsDelivr[1].isAnimated)
+
+    val ghTreeJson = """
+      {
+        "tree": [
+          { "path": "memes/happy", "type": "tree" },
+          { "path": "memes/happy/c3.webp", "type": "blob", "size": 22500000 },
+          { "path": "memes/tools/ignored.png", "type": "blob", "size": 10000 }
+        ]
+      }
+    """.trimIndent()
+    val fromTree = GitHubMemePackSource.parseGitHubTreeJson(ghTreeJson, repo)
+    assertEquals(1, fromTree.size)
+    assertEquals("c3.webp", fromTree[0].fileName)
+    assertEquals("happy", fromTree[0].category)
+    // 22.5 MB file must bypass jsDelivr directly to Raw
+    assertEquals(1, fromTree[0].candidateUrls.size)
+    assertTrue(fromTree[0].candidateUrls[0].startsWith("https://raw.githubusercontent.com/"))
+  }
+
+  @Test
   fun shareTargets_sortByUsageCountThenRecencyThenCuratedPriority() {
     val installed = listOf(
       DirectShareTarget.WECHAT,

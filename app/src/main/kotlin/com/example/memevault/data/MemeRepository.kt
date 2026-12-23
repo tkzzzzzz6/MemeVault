@@ -14,10 +14,13 @@ import com.example.memevault.engine.ShizukuBridge
 import com.example.memevault.engine.ShizukuCacheImporter
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +73,23 @@ class MemeRepository(private val appContext: Context) {
   private val _registryRepos = MutableStateFlow(initialRegistryPair.first)
   private val _registryState = MutableStateFlow(initialRegistryPair.second)
   val registryState: StateFlow<RegistrySyncState> = _registryState.asStateFlow()
+
+  private val packStickerCache = ConcurrentHashMap<String, Pair<List<RemotePackSticker>, String>>()
+
+  /**
+   * Live set of canonical remote sticker keys currently present in the local vault.
+   * Automatically clears when the user deletes the corresponding meme from the vault!
+   */
+  val importedRemoteKeys: StateFlow<Set<String>> = combine(
+    _memes,
+    preferences.importedRemoteMap
+  ) { memes, remoteMap ->
+    if (remoteMap.isEmpty() || memes.isEmpty()) return@combine emptySet()
+    val liveShas = memes.mapTo(HashSet(memes.size)) { it.sha256 }
+    remoteMap.entries.mapNotNullTo(HashSet()) { (key, sha) ->
+      if (sha in liveShas) key else null
+    }
+  }.stateIn(scope, SharingStarted.Eagerly, emptySet())
 
   val boundRepos: StateFlow<List<BoundGitHubRepo>> = combine(
     _registryRepos,
@@ -393,10 +413,118 @@ class MemeRepository(private val appContext: Context) {
   }
 
   /**
-   * Fetches and downloads real stickers online directly from a bound GitHub repository.
-   * Automatically uses jsDelivr CDN for files <= 20 MB and direct GitHub Raw for 20-25 MB files.
+   * Lists ALL browsable stickers inside [repo] via fast jsDelivr flat-tree -> GitHub recursive Tree API,
+   * caching in memory so reopening the Pack Detail page renders in 0ms.
    */
-  suspend fun syncOnlineFromGitHubRepo(repo: BoundGitHubRepo, limit: Int = 20): ImportResult =
+  suspend fun loadPackStickers(
+    repo: BoundGitHubRepo,
+    forceRefresh: Boolean = false
+  ): Result<Pair<List<RemotePackSticker>, String>> = withContext(Dispatchers.IO) {
+    if (!forceRefresh) {
+      packStickerCache[repo.id]?.let { return@withContext Result.success(it) }
+    }
+    runCatching {
+      val fetched = GitHubMemePackSource.listAllPackStickers(appContext, repo)
+      packStickerCache[repo.id] = fetched
+      fetched
+    }
+  }
+
+  /**
+   * Imports a chosen list of stickers (from Pack Detail selective pick OR one-tap full-pack import),
+   * reusing bundled assets and already-viewed preview cache files in 0ms without double-downloading.
+   */
+  suspend fun importRemoteStickers(
+    repo: BoundGitHubRepo,
+    stickers: List<RemotePackSticker>
+  ): ImportResult = withContext(Dispatchers.IO) {
+    if (stickers.isEmpty()) {
+      return@withContext ImportResult(0, 0, 0, "没有可导入的新表情")
+    }
+    _repoSyncProgress.value = RepoSyncProgress(
+      isRunning = true,
+      repoId = repo.id,
+      repoTitle = repo.title,
+      completed = 0,
+      total = stickers.size
+    )
+    val colName = repo.title.substringBefore("·").trim().ifBlank { repo.repo }
+    val colId = ensureCollection(colName, repo.emoji)
+    var imported = 0
+    var duplicates = 0
+    var failed = 0
+    val newlyMapped = mutableMapOf<String, String>()
+
+    try {
+      stickers.forEachIndexed { idx, sticker ->
+        coroutineContext.ensureActive()
+        val bytes = GitHubMemePackSource.readCachedOrDownloadSticker(appContext, sticker)
+        if (bytes == null || bytes.isEmpty()) {
+          failed++
+        } else {
+          val sha256 = sha256Hex(bytes)
+          val cleanBase = sticker.bundledDisplayName?.takeIf { it.isNotBlank() }
+            ?: sticker.fileName
+              .substringBeforeLast('.')
+              .replace(Regex("^[0-9]+_"), "")
+              .replace('_', ' ')
+              .replace('-', ' ')
+              .trim()
+              .takeIf { it.isNotBlank() && !isRandomHashName(it) }
+
+          val tags = buildList {
+            if (!sticker.bundledTags.isNullOrBlank()) add(sticker.bundledTags)
+            add(colName)
+            if (sticker.category.isNotBlank()) add(sticker.category)
+            add("GitHub")
+          }.distinct().joinToString(" ")
+
+          val res = importRawBytes(
+            bytes = bytes,
+            rawName = sticker.fileName,
+            explicitDisplayName = cleanBase,
+            explicitTags = tags
+          )
+          when (res.status) {
+            SingleImportStatus.IMPORTED -> {
+              imported++
+              newlyMapped[sticker.remoteKey] = sha256
+              if (res.memeId > 0 && colId > 0) db.addMemesToCollection(listOf(res.memeId), colId)
+            }
+            SingleImportStatus.DUPLICATE -> {
+              duplicates++
+              newlyMapped[sticker.remoteKey] = sha256
+            }
+            SingleImportStatus.FAILED -> failed++
+          }
+        }
+        _repoSyncProgress.value = RepoSyncProgress(
+          isRunning = true,
+          repoId = repo.id,
+          repoTitle = repo.title,
+          completed = idx + 1,
+          total = stickers.size
+        )
+      }
+      ImportResult(imported = imported, duplicates = duplicates, failed = failed)
+    } catch (e: CancellationException) {
+      ImportResult(imported = imported, duplicates = duplicates, failed = failed, errorMessage = "已取消导入（已完成 $imported 张）")
+    } catch (e: Exception) {
+      ImportResult(imported = imported, duplicates = duplicates, failed = failed, errorMessage = "拉取中断：${e.message ?: "网络异常"}")
+    } finally {
+      if (newlyMapped.isNotEmpty()) preferences.recordImportedRemotes(newlyMapped)
+      if (imported > 0) {
+        reloadAll()
+        schedulePendingOcr()
+      }
+      _repoSyncProgress.value = RepoSyncProgress()
+    }
+  }
+
+  /**
+   * One-tap pack import: resolves full sticker list, skips already-imported ones, and downloads cleanly.
+   */
+  suspend fun syncOnlineFromGitHubRepo(repo: BoundGitHubRepo, limit: Int = 60): ImportResult =
     withContext(Dispatchers.IO) {
       _repoSyncProgress.value = RepoSyncProgress(
         isRunning = true,
@@ -405,76 +533,25 @@ class MemeRepository(private val appContext: Context) {
         completed = 0,
         total = 0
       )
-      try {
-        val refs = GitHubMemePackSource.listRemoteStickers(repo, maxCount = limit)
-        if (refs.isEmpty()) {
-          return@withContext ImportResult(0, 0, 0, "该路径下未找到可下载的 PNG/GIF/WebP 表情图")
-        }
-
-        _repoSyncProgress.value = RepoSyncProgress(
-          isRunning = true,
-          repoId = repo.id,
-          repoTitle = repo.title,
-          completed = 0,
-          total = refs.size
-        )
-
-        val colName = repo.title.substringBefore("·").trim().ifBlank { repo.repo }
-        val colId = ensureCollection(colName, repo.emoji)
-        var imported = 0
-        var duplicates = 0
-        var failed = 0
-
-        refs.forEachIndexed { idx, ref ->
-          val bytes = runCatching {
-            GitHubMemePackSource.downloadFromCandidates(ref.candidateUrls)
-          }.getOrNull()
-          if (bytes == null || bytes.isEmpty()) {
-            failed++
-          } else {
-            val cleanBase = ref.fileName
-              .substringBeforeLast('.')
-              .replace(Regex("^[0-9]+_"), "")
-              .replace('_', ' ')
-              .replace('-', ' ')
-              .trim()
-            val tags = listOf(colName, ref.categoryHint, "GitHub")
-              .filter { it.isNotBlank() }
-              .distinct()
-              .joinToString(" ")
-
-            val res = importRawBytes(
-              bytes = bytes,
-              rawName = ref.fileName,
-              explicitDisplayName = cleanBase.takeIf { it.isNotBlank() && !isRandomHashName(it) },
-              explicitTags = tags
-            )
-            when (res.status) {
-              SingleImportStatus.IMPORTED -> {
-                imported++
-                if (res.memeId > 0 && colId > 0) db.addMemesToCollection(listOf(res.memeId), colId)
-              }
-              SingleImportStatus.DUPLICATE -> duplicates++
-              SingleImportStatus.FAILED -> failed++
-            }
-          }
-          _repoSyncProgress.value = RepoSyncProgress(
-            isRunning = true,
-            repoId = repo.id,
-            repoTitle = repo.title,
-            completed = idx + 1,
-            total = refs.size
-          )
-        }
-
-        reloadAll()
-        if (imported > 0) schedulePendingOcr()
-        ImportResult(imported = imported, duplicates = duplicates, failed = failed)
-      } catch (e: Exception) {
-        ImportResult(0, 0, 0, "拉取失败：${e.message ?: "网络连接异常"}")
-      } finally {
+      val loaded = loadPackStickers(repo, forceRefresh = false)
+      val allStickers = loaded.getOrElse { err ->
         _repoSyncProgress.value = RepoSyncProgress()
+        return@withContext ImportResult(0, 0, 0, "读取目录失败：${err.message ?: "网络连接异常"}")
+      }.first
+
+      if (allStickers.isEmpty()) {
+        _repoSyncProgress.value = RepoSyncProgress()
+        return@withContext ImportResult(0, 0, 0, "该目录下未找到可导入的 PNG/GIF/WebP 表情图")
       }
+
+      val already = importedRemoteKeys.value
+      val pending = allStickers.filterNot { it.remoteKey in already }
+      if (pending.isEmpty()) {
+        _repoSyncProgress.value = RepoSyncProgress()
+        return@withContext ImportResult(0, allStickers.size, 0)
+      }
+
+      importRemoteStickers(repo, pending.take(limit))
     }
 
   fun bindCustomGitHubRepo(rawSpec: String, title: String, subpath: String): BoundGitHubRepo? {

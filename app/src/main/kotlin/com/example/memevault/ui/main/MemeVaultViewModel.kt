@@ -19,7 +19,9 @@ import com.example.memevault.data.MemeItem
 import com.example.memevault.data.MemeRepository
 import com.example.memevault.data.OcrProgress
 import com.example.memevault.data.OcrStatus
+import com.example.memevault.data.PackDetailState
 import com.example.memevault.data.RegistrySyncState
+import com.example.memevault.data.RemotePackSticker
 import com.example.memevault.data.RepoSyncProgress
 import com.example.memevault.data.ShareTargetUsage
 import com.example.memevault.data.ShizukuCacheEntry
@@ -33,6 +35,7 @@ import com.example.memevault.engine.PerceptualHash
 import com.example.memevault.engine.ShizukuBridge
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -53,6 +56,7 @@ sealed interface AppDestination {
   data object ChatImport : AppDestination
   data object SimilarCleanup : AppDestination
   data object GitHubRepos : AppDestination
+  data class PackDetail(val repoId: String) : AppDestination
   data object Settings : AppDestination
 }
 
@@ -62,6 +66,9 @@ data class MemeVaultUiState(
   val collections: List<MemeCollection> = emptyList(),
   val boundRepos: List<BoundGitHubRepo> = emptyList(),
   val registryState: RegistrySyncState = RegistrySyncState(),
+  val importedRemoteKeys: Set<String> = emptySet(),
+  val packImportedCounts: Map<String, Int> = emptyMap(),
+  val packDetailState: PackDetailState = PackDetailState(),
   val installedShareTargets: List<DirectShareTarget> = emptyList(),
   val shareUsage: Map<DirectShareTarget, ShareTargetUsage> = emptyMap(),
   val repoSyncProgress: RepoSyncProgress = RepoSyncProgress(),
@@ -110,7 +117,8 @@ private data class LocalControls(
   val isScanningChatMedia: Boolean = false,
   val shizukuState: ShizukuState = ShizukuState.NOT_INSTALLED,
   val shizukuEntries: List<ShizukuCacheEntry> = emptyList(),
-  val isScanningShizuku: Boolean = false
+  val isScanningShizuku: Boolean = false,
+  val packDetailState: PackDetailState = PackDetailState()
 )
 
 private data class SystemStatusBundle(
@@ -119,13 +127,15 @@ private data class SystemStatusBundle(
   val boundRepos: List<BoundGitHubRepo>,
   val repoSyncProgress: RepoSyncProgress,
   val shareUsage: Map<DirectShareTarget, ShareTargetUsage>,
-  val registryState: RegistrySyncState
+  val registryState: RegistrySyncState,
+  val importedRemoteKeys: Set<String>
 )
 
 class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   private val controls = MutableStateFlow(LocalControls())
   private val detectedTargets: List<DirectShareTarget> = repo.detectInstalledShareTargets()
   private val pendingViewerShareTargets = mutableListOf<DirectShareTarget>()
+  private var activeRepoSyncJob: Job? = null
 
   private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
   val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -137,14 +147,15 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
     repo.repoSyncProgress,
     repo.preferences.shareUsage
   ) { ocr, settings, repos, syncProg, usage ->
-    SystemStatusBundle(ocr, settings, repos, syncProg, usage, RegistrySyncState())
+    SystemStatusBundle(ocr, settings, repos, syncProg, usage, RegistrySyncState(), emptySet())
   }
 
   private val systemBundle = combine(
     baseSystemBundle,
-    repo.registryState
-  ) { base, regState ->
-    base.copy(registryState = regState)
+    repo.registryState,
+    repo.importedRemoteKeys
+  ) { base, regState, importedKeys ->
+    base.copy(registryState = regState, importedRemoteKeys = importedKeys)
   }
 
   // Compute O(N^2) pHash clustering ONLY when memes or similarity threshold change, off the Main thread
@@ -197,12 +208,27 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       else -> d
     }
 
+    val packCounts = buildMap<String, Int> {
+      val colByName = collections.associateBy { it.name }
+      sys.boundRepos.forEach { r ->
+        val prefix = "${r.owner.lowercase()}/${r.repo.lowercase()}/"
+        val byRemoteKey = sys.importedRemoteKeys.count { it.startsWith(prefix) }
+        val colName = r.title.substringBefore("·").trim().ifBlank { r.repo }
+        val byCollection = colByName[colName]?.memeCount ?: 0
+        val count = maxOf(byRemoteKey, byCollection)
+        if (count > 0) put(r.id, count)
+      }
+    }
+
     MemeVaultUiState(
       allMemes = memes,
       visibleMemes = sorted,
       collections = collections,
       boundRepos = sys.boundRepos,
       registryState = sys.registryState,
+      importedRemoteKeys = sys.importedRemoteKeys,
+      packImportedCounts = packCounts,
+      packDetailState = ctrl.packDetailState,
       installedShareTargets = MemeSender.sortTargetsByUsage(detectedTargets, sys.shareUsage),
       shareUsage = sys.shareUsage,
       repoSyncProgress = sys.repoSyncProgress,
@@ -384,6 +410,81 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
     refreshMemeRegistry(force = false)
   }
 
+  fun openPackDetail(boundRepo: BoundGitHubRepo) {
+    flushPendingShareUsage()
+    controls.update {
+      it.copy(
+        destination = AppDestination.PackDetail(boundRepo.id),
+        packDetailState = PackDetailState(repoId = boundRepo.id, isLoading = true)
+      )
+    }
+    loadPackDetailStickers(boundRepo, forceRefresh = false)
+  }
+
+  fun refreshPackDetail(boundRepo: BoundGitHubRepo) {
+    controls.update {
+      it.copy(packDetailState = it.packDetailState.copy(isLoading = true, errorMessage = null))
+    }
+    loadPackDetailStickers(boundRepo, forceRefresh = true)
+  }
+
+  fun navigateBackFromPackDetail() {
+    controls.update { it.copy(destination = AppDestination.GitHubRepos) }
+  }
+
+  private fun loadPackDetailStickers(boundRepo: BoundGitHubRepo, forceRefresh: Boolean) {
+    viewModelScope.launch {
+      val res = repo.loadPackStickers(boundRepo, forceRefresh = forceRefresh)
+      controls.update { ctrl ->
+        if (ctrl.packDetailState.repoId != boundRepo.id) return@update ctrl
+        if (res.isSuccess) {
+          val (list, sourceLabel) = res.getOrThrow()
+          ctrl.copy(
+            packDetailState = PackDetailState(
+              repoId = boundRepo.id,
+              isLoading = false,
+              stickers = list,
+              sourceLabel = sourceLabel,
+              errorMessage = null
+            )
+          )
+        } else {
+          ctrl.copy(
+            packDetailState = ctrl.packDetailState.copy(
+              isLoading = false,
+              errorMessage = res.exceptionOrNull()?.message ?: "无法读取仓库目录"
+            )
+          )
+        }
+      }
+    }
+  }
+
+  fun importSelectedPackStickers(boundRepo: BoundGitHubRepo, stickers: List<RemotePackSticker>) {
+    if (stickers.isEmpty()) return
+    if (uiState.value.repoSyncProgress.isRunning) {
+      _messages.tryEmit("已有表情包正在导入，请先等待或取消…")
+      return
+    }
+    activeRepoSyncJob = viewModelScope.launch {
+      val res = repo.importRemoteStickers(boundRepo, stickers)
+      when {
+        res.errorMessage != null -> _messages.tryEmit(res.errorMessage)
+        res.imported > 0 -> {
+          val dupNote = if (res.duplicates > 0) "（跳过 ${res.duplicates} 张重复）" else ""
+          _messages.tryEmit("已将 ${res.imported} 张「${boundRepo.title.substringBefore("·").trim()}」表情收入宝库$dupNote")
+        }
+        res.duplicates > 0 -> _messages.tryEmit("选中的 ${res.duplicates} 张表情均已在宝库中")
+        else -> _messages.tryEmit("未能导入新表情，请检查网络连接")
+      }
+    }
+  }
+
+  fun cancelActiveRepoSync() {
+    activeRepoSyncJob?.cancel()
+    activeRepoSyncJob = null
+  }
+
   fun refreshMemeRegistry(force: Boolean = true) {
     viewModelScope.launch {
       val res = repo.refreshMemeRegistry(force = force)
@@ -548,19 +649,19 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
 
   fun syncOnlineFromGitHubRepo(boundRepo: BoundGitHubRepo) {
     if (uiState.value.repoSyncProgress.isRunning) {
-      _messages.tryEmit("已有仓库正在拉取，请稍候…")
+      _messages.tryEmit("已有表情包正在导入，请先等待或取消…")
       return
     }
-    viewModelScope.launch {
-      val res = repo.syncOnlineFromGitHubRepo(boundRepo, limit = 20)
+    activeRepoSyncJob = viewModelScope.launch {
+      val res = repo.syncOnlineFromGitHubRepo(boundRepo, limit = 60)
       when {
         res.errorMessage != null -> _messages.tryEmit(res.errorMessage)
         res.imported > 0 -> {
           val dupNote = if (res.duplicates > 0) "（跳过 ${res.duplicates} 张重复）" else ""
-          _messages.tryEmit("已从 ${boundRepo.repoSlug} 下载 ${res.imported} 张真实表情$dupNote")
+          _messages.tryEmit("已收入 ${res.imported} 张真实表情$dupNote")
         }
-        res.duplicates > 0 -> _messages.tryEmit("${boundRepo.repoSlug} 抽样的 ${res.duplicates} 张表情均已在库中")
-        else -> _messages.tryEmit("未下载到新表情")
+        res.duplicates > 0 -> _messages.tryEmit("这套表情包已全部在你的宝库中")
+        else -> _messages.tryEmit("未拉取到新表情")
       }
     }
   }

@@ -19,6 +19,9 @@ class MemePreferences(context: Context) {
   private val _shareUsage = MutableStateFlow(loadShareUsage())
   val shareUsage: StateFlow<Map<DirectShareTarget, ShareTargetUsage>> = _shareUsage.asStateFlow()
 
+  private val _importedRemoteMap = MutableStateFlow(loadImportedRemoteMap())
+  val importedRemoteMap: StateFlow<Map<String, String>> = _importedRemoteMap.asStateFlow()
+
   private fun loadSettings(): AppSettings {
     val migrated = prefs.getBoolean(KEY_V3_M3_MIGRATED, false)
     val theme = if (!migrated) {
@@ -203,6 +206,31 @@ class MemePreferences(context: Context) {
       .apply()
   }
 
+  fun recordImportedRemotes(entries: Map<String, String>) {
+    if (entries.isEmpty()) return
+    val merged = _importedRemoteMap.value.toMutableMap()
+    merged.putAll(entries)
+    val root = JSONObject()
+    merged.forEach { (k, sha) -> root.put(k, sha) }
+    prefs.edit().putString(KEY_IMPORTED_REMOTE_MAP, root.toString()).apply()
+    _importedRemoteMap.value = merged
+  }
+
+  private fun loadImportedRemoteMap(): Map<String, String> {
+    val raw = prefs.getString(KEY_IMPORTED_REMOTE_MAP, null) ?: return emptyMap()
+    return runCatching {
+      val root = JSONObject(raw)
+      buildMap {
+        val keys = root.keys()
+        while (keys.hasNext()) {
+          val k = keys.next()
+          val v = root.optString(k)
+          if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+        }
+      }
+    }.getOrDefault(emptyMap())
+  }
+
   companion object {
     private const val KEY_THEME = "theme_mode"
     private const val KEY_PALETTE_SEED = "palette_seed"
@@ -218,5 +246,6 @@ class MemePreferences(context: Context) {
     private const val KEY_SHARE_TARGET_USAGE = "share_target_usage_v1"
     private const val KEY_CACHED_REGISTRY_JSON = "cached_meme_registry_json_v1"
     private const val KEY_CACHED_REGISTRY_TIME = "cached_meme_registry_time_v1"
+    private const val KEY_IMPORTED_REMOTE_MAP = "imported_remote_sha_map_v1"
   }
 }
