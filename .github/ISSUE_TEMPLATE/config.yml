@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 📖 查看表情包广场收录规范与 JSON 索引
+    url: https://github.com/tkzzzzzz6/MemeVault/blob/main/registry/README.md
+    about: 了解如何通过 PR 或 Issue 向 MemeVault 表情包广场投稿

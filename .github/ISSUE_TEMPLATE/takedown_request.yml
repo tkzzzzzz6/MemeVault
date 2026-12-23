@@ -1,0 +1,23 @@
+name: ⚠️ 版权异议 / 广场下架申请 (Takedown Request)
+description: 如果 MemeVault 表情包广场收录了未经授权或存在违规内容的仓库索引，请在此反馈下架
+title: "[下架申请] "
+labels: ["takedown"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        MemeVault 表情包广场仅保存第三方开源仓库索引链接。若您发现某条收录侵犯了您的合法权益或包含违规内容，请填写以下信息，我们核实后将第一时间从 `registry/packs.json` 移除。
+  - type: input
+    id: target_pack
+    attributes:
+      label: 涉及的表情包 ID 或名称
+      placeholder: 例如：example-pack 或 owner/repo
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: 下架原因与证明说明
+      description: 请说明版权归属链接、原画师声明或具体违规情况
+    validations:
+      required: true

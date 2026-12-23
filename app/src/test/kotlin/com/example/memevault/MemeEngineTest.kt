@@ -82,6 +82,87 @@ class MemeEngineTest {
   }
 
   @Test
+  fun registryParser_parsesPacksFiltersNsfwAndMergesBundledMeta() {
+    val sampleJson = """
+      {
+        "schemaVersion": 1,
+        "packs": [
+          {
+            "id": "dafeiyu",
+            "title": "大肥鱼 · 鲸鱼娘",
+            "emoji": "🐳",
+            "description": "中文配文动图",
+            "author": "aliccc1315",
+            "owner": "aliccc1315",
+            "repo": "dafeiyu-stickers",
+            "branch": "main",
+            "subpath": "stickers",
+            "tags": ["AI小人", "动图"],
+            "license": "MIT",
+            "approxCount": 48,
+            "previews": ["thinking_1.png", "head_pat.gif"],
+            "safeForWork": true,
+            "featured": true
+          },
+          {
+            "id": "unsafe-pack",
+            "title": "Blocked",
+            "owner": "foo",
+            "repo": "bar",
+            "license": "MIT",
+            "safeForWork": false
+          }
+        ]
+      }
+    """.trimIndent()
+
+    val packs = GitHubMemePackSource.parseRegistryJson(
+      rawJson = sampleJson,
+      bundledCounts = mapOf("dafeiyu" to 10),
+      bundledPreviewAssets = mapOf("dafeiyu" to listOf("github_memes/dafeiyu_thinking_1.png"))
+    )
+    assertEquals(1, packs.size)
+    val p = packs.first()
+    assertEquals("dafeiyu", p.id)
+    assertEquals(10, p.bundledCount)
+    assertEquals(48, p.approxCount)
+    assertEquals(listOf("AI小人", "动图"), p.tags)
+    assertEquals(listOf("thinking_1.png", "head_pat.gif"), p.previewPaths)
+    assertEquals(listOf("github_memes/dafeiyu_thinking_1.png"), p.bundledPreviewAssets)
+    assertTrue(p.isFeatured)
+    assertTrue(p.isFromRegistry)
+  }
+
+  @Test
+  fun cdnDownloadUrls_prefersJsDelivrUpTo20MbAndBypassesFor20To25Mb() {
+    assertEquals(25L * 1024L * 1024L, GitHubMemePackSource.MAX_ONLINE_IMAGE_BYTES)
+    assertEquals(20L * 1024L * 1024L, GitHubMemePackSource.JSDELIVR_MAX_IMAGE_BYTES)
+
+    // 8 MB GIF (<= 20 MB): prefers jsDelivr CDN first, falls back to Raw
+    val under20 = GitHubMemePackSource.buildCandidateDownloadUrls(
+      owner = "AstrBotDevs",
+      repo = "astrbot-seio-stickers",
+      branch = "main",
+      repoPath = "stickers/042_坐牢2.gif",
+      sizeBytes = 8L * 1024L * 1024L
+    )
+    assertEquals(2, under20.size)
+    assertTrue(under20[0].startsWith("https://cdn.jsdelivr.net/gh/AstrBotDevs/astrbot-seio-stickers@main/"))
+    assertTrue(under20[1].startsWith("https://raw.githubusercontent.com/AstrBotDevs/astrbot-seio-stickers/main/"))
+
+    // 22 MB GIF (20-25 MB): bypasses jsDelivr 20 MB cap directly to Raw
+    val over20 = GitHubMemePackSource.buildCandidateDownloadUrls(
+      owner = "example",
+      repo = "big-gifs",
+      branch = "main",
+      repoPath = "stickers/long_anim.gif",
+      sizeBytes = 22L * 1024L * 1024L
+    )
+    assertEquals(1, over20.size)
+    assertTrue(over20[0].startsWith("https://raw.githubusercontent.com/example/big-gifs/main/"))
+  }
+
+  @Test
   fun shareTargets_sortByUsageCountThenRecencyThenCuratedPriority() {
     val installed = listOf(
       DirectShareTarget.WECHAT,

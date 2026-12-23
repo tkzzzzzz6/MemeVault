@@ -133,6 +133,7 @@ dependencies {
   // Local unit tests
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.org.json)
 
   // Instrumented tests
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)

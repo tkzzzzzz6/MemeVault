@@ -192,6 +192,17 @@ class MemePreferences(context: Context) {
     prefs.edit().putString(KEY_SHARE_TARGET_USAGE, root.toString()).apply()
   }
 
+  fun getCachedRegistryJson(): String? = prefs.getString(KEY_CACHED_REGISTRY_JSON, null)
+
+  fun getCachedRegistryUpdatedAt(): Long = prefs.getLong(KEY_CACHED_REGISTRY_TIME, 0L)
+
+  fun saveCachedRegistry(rawJson: String, updatedAt: Long = System.currentTimeMillis()) {
+    prefs.edit()
+      .putString(KEY_CACHED_REGISTRY_JSON, rawJson)
+      .putLong(KEY_CACHED_REGISTRY_TIME, updatedAt)
+      .apply()
+  }
+
   companion object {
     private const val KEY_THEME = "theme_mode"
     private const val KEY_PALETTE_SEED = "palette_seed"
@@ -205,5 +216,7 @@ class MemePreferences(context: Context) {
     private const val KEY_SIM_THRESHOLD = "similarity_threshold"
     private const val KEY_CUSTOM_GITHUB_REPOS = "custom_github_repos"
     private const val KEY_SHARE_TARGET_USAGE = "share_target_usage_v1"
+    private const val KEY_CACHED_REGISTRY_JSON = "cached_meme_registry_json_v1"
+    private const val KEY_CACHED_REGISTRY_TIME = "cached_meme_registry_time_v1"
   }
 }

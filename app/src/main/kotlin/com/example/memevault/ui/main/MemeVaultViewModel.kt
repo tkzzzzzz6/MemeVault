@@ -19,6 +19,7 @@ import com.example.memevault.data.MemeItem
 import com.example.memevault.data.MemeRepository
 import com.example.memevault.data.OcrProgress
 import com.example.memevault.data.OcrStatus
+import com.example.memevault.data.RegistrySyncState
 import com.example.memevault.data.RepoSyncProgress
 import com.example.memevault.data.ShareTargetUsage
 import com.example.memevault.data.ShizukuCacheEntry
@@ -60,6 +61,7 @@ data class MemeVaultUiState(
   val visibleMemes: List<MemeItem> = emptyList(),
   val collections: List<MemeCollection> = emptyList(),
   val boundRepos: List<BoundGitHubRepo> = emptyList(),
+  val registryState: RegistrySyncState = RegistrySyncState(),
   val installedShareTargets: List<DirectShareTarget> = emptyList(),
   val shareUsage: Map<DirectShareTarget, ShareTargetUsage> = emptyMap(),
   val repoSyncProgress: RepoSyncProgress = RepoSyncProgress(),
@@ -116,7 +118,8 @@ private data class SystemStatusBundle(
   val settings: AppSettings,
   val boundRepos: List<BoundGitHubRepo>,
   val repoSyncProgress: RepoSyncProgress,
-  val shareUsage: Map<DirectShareTarget, ShareTargetUsage>
+  val shareUsage: Map<DirectShareTarget, ShareTargetUsage>,
+  val registryState: RegistrySyncState
 )
 
 class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
@@ -127,14 +130,22 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
   val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-  private val systemBundle = combine(
+  private val baseSystemBundle = combine(
     repo.ocrProgress,
     repo.preferences.settings,
     repo.boundRepos,
     repo.repoSyncProgress,
-    repo.preferences.shareUsage,
-    ::SystemStatusBundle
-  )
+    repo.preferences.shareUsage
+  ) { ocr, settings, repos, syncProg, usage ->
+    SystemStatusBundle(ocr, settings, repos, syncProg, usage, RegistrySyncState())
+  }
+
+  private val systemBundle = combine(
+    baseSystemBundle,
+    repo.registryState
+  ) { base, regState ->
+    base.copy(registryState = regState)
+  }
 
   // Compute O(N^2) pHash clustering ONLY when memes or similarity threshold change, off the Main thread
   private val similarGroupsFlow: StateFlow<List<SimilarGroup>> = combine(
@@ -191,6 +202,7 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       visibleMemes = sorted,
       collections = collections,
       boundRepos = sys.boundRepos,
+      registryState = sys.registryState,
       installedShareTargets = MemeSender.sortTargetsByUsage(detectedTargets, sys.shareUsage),
       shareUsage = sys.shareUsage,
       repoSyncProgress = sys.repoSyncProgress,
@@ -369,6 +381,20 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   fun openGitHubRepos() {
     flushPendingShareUsage()
     controls.update { it.copy(destination = AppDestination.GitHubRepos) }
+    refreshMemeRegistry(force = false)
+  }
+
+  fun refreshMemeRegistry(force: Boolean = true) {
+    viewModelScope.launch {
+      val res = repo.refreshMemeRegistry(force = force)
+      if (force) {
+        if (res.isSuccess) {
+          _messages.tryEmit("表情包广场已同步（共 ${res.getOrDefault(0)} 套精选表情包）")
+        } else {
+          _messages.tryEmit("刷新广场失败：${res.exceptionOrNull()?.message ?: "已使用本地缓存"}")
+        }
+      }
+    }
   }
 
   fun openSettings() {
@@ -526,7 +552,7 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       return
     }
     viewModelScope.launch {
-      val res = repo.syncOnlineFromGitHubRepo(boundRepo, limit = 14)
+      val res = repo.syncOnlineFromGitHubRepo(boundRepo, limit = 20)
       when {
         res.errorMessage != null -> _messages.tryEmit(res.errorMessage)
         res.imported > 0 -> {

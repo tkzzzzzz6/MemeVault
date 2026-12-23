@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-23",
+  "limits": {
+    "recommendedMaxImageMb": 5,
+    "cdnDirectThresholdMb": 20,
+    "hardMaxImageMb": 25
+  },
+  "packs": [
+    {
+      "id": "dafeiyu",
+      "title": "大肥鱼 · DeepSeek 鲸鱼娘",
+      "emoji": "🐳",
+      "description": "自带中文吐槽配文与透明底动图的 DeepSeek AI 鲸鱼娘表情包，适合日常工作与开发斗图。",
+      "author": "PC2005-cloud / aliccc1315",
+      "owner": "aliccc1315",
+      "repo": "dafeiyu-stickers",
+      "branch": "main",
+      "subpath": "stickers",
+      "tags": ["AI小人", "中文配文", "动图"],
+      "license": "MIT (素材源自 PC2005-cloud/dsh-pet)",
+      "approxCount": 48,
+      "previews": [
+        "thinking_1.png",
+        "thinking_2.png",
+        "success_1.png",
+        "head_pat.gif"
+      ],
+      "safeForWork": true,
+      "featured": true
+    },
+    {
+      "id": "seio",
+      "title": "seio 娘 · AstrBot 动态贴纸",
+      "emoji": "✨",
+      "description": "AstrBot 社区画师创作的透明底高质量 GIF 动态贴纸，涵盖坐牢、补水、鼓掌、害怕等高频情绪。",
+      "author": "画师 @失效药片 / AstrBotDevs",
+      "owner": "AstrBotDevs",
+      "repo": "astrbot-seio-stickers",
+      "branch": "main",
+      "subpath": "stickers",
+      "tags": ["AI小人", "动漫角色", "动图"],
+      "license": "非商用 · 自由下载分发 (画师 @失效药片)",
+      "approxCount": 290,
+      "previews": [
+        "042_坐牢2.gif",
+        "203_补水.gif",
+        "273_鼓掌2.gif",
+        "137_害怕1.gif"
+      ],
+      "safeForWork": true,
+      "featured": true
+    },
+    {
+      "id": "dragon-girl",
+      "title": "GPT 白龙娘 · Q版贴纸",
+      "emoji": "🐉",
+      "description": "清透 Q 版白龙娘透明 PNG 贴纸，覆盖 OK、好耶、打招呼、震惊等日常回复场景。",
+      "author": "ZipZipPipe / arccat-114",
+      "owner": "arccat-114",
+      "repo": "gpt-dragon-girl-stickers",
+      "branch": "main",
+      "subpath": "media/chibi",
+      "tags": ["AI小人", "动漫角色"],
+      "license": "非商用署名 (原设 ZipZipPipe《AI娘化》)",
+      "approxCount": 14,
+      "previews": [
+        "chibi-ok.png",
+        "chibi-yay.png",
+        "chibi-hi.png",
+        "chibi-oh-wow.png"
+      ],
+      "safeForWork": true,
+      "featured": true
+    },
+    {
+      "id": "hi3",
+      "title": "崩坏3 · Q版动漫角色",
+      "emoji": "⚡",
+      "description": "轻量高清晰度 WebP 动漫 Q 版表情，体积小巧、加载迅速，适合高频群聊斗图。",
+      "author": "walinejs 社区整理",
+      "owner": "walinejs",
+      "repo": "emojis",
+      "branch": "main",
+      "subpath": "hoyoverse-hi3",
+      "tags": ["动漫角色", "轻量WebP"],
+      "license": "开源社区表情整理 (walinejs/emojis)",
+      "approxCount": 132,
+      "previews": [
+        "hi3_cheer.webp",
+        "hi3_angry.webp",
+        "hi3_afraid.webp",
+        "hi3_bye.webp"
+      ],
+      "safeForWork": true,
+      "featured": true
+    },
+    {
+      "id": "hiyori",
+      "title": "和泉妃爱 · 动漫人物",
+      "emoji": "🎀",
+      "description": "按开心、震惊等语义目录分类整理的动漫少女人物表情包，方便离线 OCR 与情绪检索。",
+      "author": "NooAcc",
+      "owner": "NooAcc",
+      "repo": "astrbot-meme-IzumiHiyori",
+      "branch": "main",
+      "subpath": "memes",
+      "tags": ["动漫角色", "语义分类"],
+      "license": "CC-BY-NC-SA-4.0",
+      "approxCount": 99,
+      "previews": [
+        "happy/AgAD1QMAAh80SVQ.png",
+        "happy/AgADPQUAAhDLQFQ.png",
+        "surprised/AgAD0wQAAv0hSVQ.png",
+        "surprised/AgADHxQAAmLgyFQ.png"
+      ],
+      "safeForWork": true,
+      "featured": false
+    }
+  ]
+}

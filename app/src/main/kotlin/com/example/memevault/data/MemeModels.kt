@@ -237,7 +237,15 @@ data class BoundGitHubRepo(
   val styleTag: String = "GitHub 表情包仓库",
   val license: String = "以原仓库协议为准",
   val bundledCount: Int = 0,
-  val isCustom: Boolean = false
+  val isCustom: Boolean = false,
+  val description: String = "",
+  val author: String = "",
+  val tags: List<String> = emptyList(),
+  val previewPaths: List<String> = emptyList(),
+  val bundledPreviewAssets: List<String> = emptyList(),
+  val approxCount: Int = 0,
+  val isFeatured: Boolean = false,
+  val isFromRegistry: Boolean = false
 ) {
   val repoSlug: String get() = "$owner/$repo"
   val htmlUrl: String
@@ -247,6 +255,13 @@ data class BoundGitHubRepo(
       "https://github.com/$owner/$repo/tree/$branch/$subpath"
     }
 }
+
+data class RegistrySyncState(
+  val isLoading: Boolean = false,
+  val sourceLabel: String = "本地预置",
+  val lastUpdatedAt: Long = 0L,
+  val errorMessage: String? = null
+)
 
 data class RepoSyncProgress(
   val isRunning: Boolean = false,

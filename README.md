@@ -67,8 +67,9 @@
   - **系统分享直收 & 剪贴板一键粘贴**：在任意聊天软件点「分享 → 存进 MemeVault」自动识别来源软件打标签并建合集。
 - **感知哈希（pHash）相似表情去重**
   - 本地 64-bit pHash + 可调汉明距离阈值聚类，自动按分辨率排序并一键勾选低清副本，永不自动误删。
-- **真实 GitHub 动漫表情仓库绑定**
-  - 预置绑定多个开源动漫 / AI 小人表情包仓库与离线测试图（含 PNG / 透明 GIF / WebP），支持联网增量拉取和自定义绑定任意 GitHub 仓库。
+- **开源表情包广场（AstrBot 同款 GitHub 索引商店）**
+  - 客户端动态拉取 [`registry/packs.json`](registry/packs.json)（内置 jsDelivr CDN → GitHub Raw 自动回退与离线缓存），提供封面缩略图预览、分类标签筛选、搜索与最高 **25 MB** 单图分级下载（≤ 20 MB 走 jsDelivr 加速，20~25 MB 自动走直连 Raw）。
+  - 欢迎社区通过 [**Issue 表单投稿表情包**](https://github.com/tkzzzzzz6/MemeVault/issues/new?template=submit_meme_pack.yml) 或直接向 `registry/packs.json` 提 PR（详见 [收录规范](registry/README.md)），PR 自动运行校验脚本并生成抽样缩略图预览。
 
 ---
 

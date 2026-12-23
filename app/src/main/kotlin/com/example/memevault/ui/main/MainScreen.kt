@@ -359,9 +359,11 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
           AppDestination.GitHubRepos -> {
             GitHubReposScreen(
               repos = state.boundRepos,
+              registryState = state.registryState,
               syncProgress = state.repoSyncProgress,
               isImporting = state.isImporting,
               bundledTotal = state.bundledTestCount,
+              onRefreshRegistry = { viewModel.refreshMemeRegistry(force = true) },
               onImportAllBundled = { viewModel.importBundledGitHubPack(repoId = null, navigateToGallery = true) },
               onImportSingleBundled = { repoId -> viewModel.importBundledGitHubPack(repoId = repoId) },
               onSyncOnline = { repo -> viewModel.syncOnlineFromGitHubRepo(repo) },
@@ -668,7 +670,7 @@ private fun GalleryHomeScreen(
               Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                 Icon(
                   Icons.Outlined.CloudDownload,
-                  contentDescription = "GitHub 动漫表情仓库",
+                  contentDescription = "表情包广场",
                   tint = MaterialTheme.colorScheme.primary,
                   modifier = Modifier.size(19.dp)
                 )

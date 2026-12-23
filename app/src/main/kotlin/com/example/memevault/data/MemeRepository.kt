@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -51,11 +51,38 @@ class MemeRepository(private val appContext: Context) {
   private val _repoSyncProgress = MutableStateFlow(RepoSyncProgress())
   val repoSyncProgress: StateFlow<RepoSyncProgress> = _repoSyncProgress.asStateFlow()
 
+  private val bundledMeta = GitHubMemePackSource.loadBundledMetaMaps(appContext)
   private val preboundRepos: List<BoundGitHubRepo> = GitHubMemePackSource.loadBundledRepos(appContext)
 
-  val boundRepos: StateFlow<List<BoundGitHubRepo>> = preferences.customRepos
-    .map { custom -> preboundRepos + custom }
-    .stateIn(scope, SharingStarted.Eagerly, preboundRepos)
+  private val initialRegistryPair: Pair<List<BoundGitHubRepo>, RegistrySyncState> = run {
+    val cachedJson = preferences.getCachedRegistryJson()
+    val cachedTime = preferences.getCachedRegistryUpdatedAt()
+    val parsed = cachedJson?.let {
+      GitHubMemePackSource.parseRegistryJson(it, bundledMeta.countsByRepoId, bundledMeta.previewAssetsByRepoId)
+    }.orEmpty()
+    if (parsed.isNotEmpty()) {
+      parsed to RegistrySyncState(isLoading = false, sourceLabel = "本地缓存", lastUpdatedAt = cachedTime)
+    } else {
+      preboundRepos to RegistrySyncState(isLoading = false, sourceLabel = "离线预置", lastUpdatedAt = 0L)
+    }
+  }
+
+  private val _registryRepos = MutableStateFlow(initialRegistryPair.first)
+  private val _registryState = MutableStateFlow(initialRegistryPair.second)
+  val registryState: StateFlow<RegistrySyncState> = _registryState.asStateFlow()
+
+  val boundRepos: StateFlow<List<BoundGitHubRepo>> = combine(
+    _registryRepos,
+    preferences.customRepos
+  ) { registry, custom ->
+    val registrySlugs = registry.map {
+      "${it.owner.lowercase()}/${it.repo.lowercase()}/${it.subpath.lowercase()}"
+    }.toSet()
+    val uniqueCustom = custom.filterNot {
+      "${it.owner.lowercase()}/${it.repo.lowercase()}/${it.subpath.lowercase()}" in registrySlugs
+    }
+    registry + uniqueCustom
+  }.stateIn(scope, SharingStarted.Eagerly, initialRegistryPair.first)
 
   init {
     scope.launch {
@@ -327,9 +354,49 @@ class MemeRepository(private val appContext: Context) {
   }
 
   /**
-   * Fetches and downloads real stickers online directly from a bound GitHub repository.
+   * Refreshes the AstrBot-style remote cloud meme registry (registry/packs.json via jsDelivr -> GitHub Raw).
    */
-  suspend fun syncOnlineFromGitHubRepo(repo: BoundGitHubRepo, limit: Int = 14): ImportResult =
+  suspend fun refreshMemeRegistry(force: Boolean = false): Result<Int> = withContext(Dispatchers.IO) {
+    val curState = _registryState.value
+    val now = System.currentTimeMillis()
+    if (!force && curState.lastUpdatedAt > 0L && (now - curState.lastUpdatedAt) < 120_000L && curState.sourceLabel.startsWith("云端")) {
+      return@withContext Result.success(_registryRepos.value.size)
+    }
+    _registryState.value = curState.copy(isLoading = true, errorMessage = null)
+    try {
+      val fetched = GitHubMemePackSource.fetchRemoteRegistry()
+      val parsed = GitHubMemePackSource.parseRegistryJson(
+        rawJson = fetched.rawJson,
+        bundledCounts = bundledMeta.countsByRepoId,
+        bundledPreviewAssets = bundledMeta.previewAssetsByRepoId
+      )
+      if (parsed.isEmpty()) {
+        throw IllegalStateException("云端索引为空")
+      }
+      val syncedAt = System.currentTimeMillis()
+      preferences.saveCachedRegistry(fetched.rawJson, syncedAt)
+      _registryRepos.value = parsed
+      _registryState.value = RegistrySyncState(
+        isLoading = false,
+        sourceLabel = fetched.sourceLabel,
+        lastUpdatedAt = syncedAt,
+        errorMessage = null
+      )
+      Result.success(parsed.size)
+    } catch (e: Exception) {
+      _registryState.value = _registryState.value.copy(
+        isLoading = false,
+        errorMessage = e.message ?: "网络连接失败"
+      )
+      Result.failure(e)
+    }
+  }
+
+  /**
+   * Fetches and downloads real stickers online directly from a bound GitHub repository.
+   * Automatically uses jsDelivr CDN for files <= 20 MB and direct GitHub Raw for 20-25 MB files.
+   */
+  suspend fun syncOnlineFromGitHubRepo(repo: BoundGitHubRepo, limit: Int = 20): ImportResult =
     withContext(Dispatchers.IO) {
       _repoSyncProgress.value = RepoSyncProgress(
         isRunning = true,
@@ -359,7 +426,9 @@ class MemeRepository(private val appContext: Context) {
         var failed = 0
 
         refs.forEachIndexed { idx, ref ->
-          val bytes = runCatching { GitHubMemePackSource.downloadBytes(ref.downloadUrl) }.getOrNull()
+          val bytes = runCatching {
+            GitHubMemePackSource.downloadFromCandidates(ref.candidateUrls)
+          }.getOrNull()
           if (bytes == null || bytes.isEmpty()) {
             failed++
           } else {

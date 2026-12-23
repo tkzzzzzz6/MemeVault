@@ -1,0 +1,100 @@
+name: 📦 投稿表情包到广场 (Submit Meme Pack)
+description: 推荐或提交你整理的公开 GitHub 表情包仓库，审核通过后将上架 MemeVault 表情包广场
+title: "[投稿表情包] "
+labels: ["pack-submission"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢向 **MemeVault 表情包广场**投稿！
+        我们采用与 AstrBot 类似的 GitHub 索引机制：表情原图保存在提交者的公开 GitHub 仓库中，审核通过后将收录到 `registry/packs.json`，所有用户打开 App 即可一键预览和导入。
+
+        > **图片体积政策**：单图硬上限 **25 MB**（≤ 5 MB 体验最佳；20~25 MB 将绕过 jsDelivr 走直连 Raw）。
+  - type: input
+    id: pack_title
+    attributes:
+      label: 表情包名称
+      description: 显示在 App 广场卡片上的标题
+      placeholder: 例如：小蓝鲸日常 · 动态贴纸
+    validations:
+      required: true
+  - type: input
+    id: pack_id
+    attributes:
+      label: 唯一 ID（英文小写 + 短横线）
+      description: 仅包含小写字母、数字和 `-`（2~48 位）
+      placeholder: 例如：blue-whale-daily
+    validations:
+      required: true
+  - type: input
+    id: repo_slug
+    attributes:
+      label: GitHub 仓库地址（owner/repo）
+      description: 必须是公开可访问的 GitHub 仓库
+      placeholder: 例如：aliccc1315/dafeiyu-stickers
+    validations:
+      required: true
+  - type: input
+    id: branch
+    attributes:
+      label: 分支名
+      value: main
+    validations:
+      required: true
+  - type: input
+    id: subpath
+    attributes:
+      label: 图片所在目录路径（可选）
+      description: 留空则扫描仓库根目录；支持最多向下 1 级子分类目录
+      placeholder: 例如：stickers 或 media/chibi
+    validations:
+      required: false
+  - type: textarea
+    id: description
+    attributes:
+      label: 一句话简介
+      description: 简述表情风格、角色设定或适用斗图场景
+      placeholder: 例如：含 40 张高清透明底 GIF 与带中文配文的日常吐槽表情。
+    validations:
+      required: true
+  - type: input
+    id: tags
+    attributes:
+      label: 风格标签（用逗号分隔，建议 2~4 个）
+      placeholder: 例如：动漫角色, 动图, 中文配文
+    validations:
+      required: true
+  - type: input
+    id: author
+    attributes:
+      label: 画师 / 作者署名
+      placeholder: 例如：画师 @xxx / 整理者 @yyy
+    validations:
+      required: true
+  - type: input
+    id: license
+    attributes:
+      label: 开源协议或授权说明
+      description: 必填！请说明开源协议（如 MIT / CC-BY-NC-SA-4.0）或画师公开允许非商分发的依据
+      placeholder: 例如：MIT / CC-BY-NC-4.0 / 画师主页注明允许非商分享
+    validations:
+      required: true
+  - type: input
+    id: previews
+    attributes:
+      label: 封面预览图文件名（可选，逗号分隔最多 4 个）
+      description: 相对于图片目录的路径；留空则由维护者抽样选取
+      placeholder: 例如：01_ok.png, 02_happy.gif, 03_wow.webp
+    validations:
+      required: false
+  - type: checkboxes
+    id: compliance
+    attributes:
+      label: 投稿前合规确认
+      options:
+        - label: 我确认该仓库为公开仓库，单张图片均不超过 25 MB，且不含恶意脚本或非图片垃圾文件。
+          required: true
+        - label: 我确认所有表情包为全年龄合规内容（SFW），不含色情、暴力、政治敏感或人身攻击素材。
+          required: true
+        - label: 我确认已尊重原作者/画师署名与授权，不搬运明确禁止转载或付费商业贴纸盗版包。
+          required: true
