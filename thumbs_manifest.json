@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "thumbEdge": 180,
+  "webpQuality": 74,
+  "totalThumbs": 1658,
+  "totalBytes": 12727226,
+  "packs": {
+    "dafeiyu": {
+      "id": "dafeiyu",
+      "zip": "dafeiyu-thumbs.zip",
+      "count": 48,
+      "bytes": 303650
+    },
+    "seio": {
+      "id": "seio",
+      "zip": "seio-thumbs.zip",
+      "count": 290,
+      "bytes": 2453172
+    },
+    "dragon-girl": {
+      "id": "dragon-girl",
+      "zip": "dragon-girl-thumbs.zip",
+      "count": 14,
+      "bytes": 99676
+    },
+    "hi3": {
+      "id": "hi3",
+      "zip": "hi3-thumbs.zip",
+      "count": 132,
+      "bytes": 1253110
+    },
+    "hiyori": {
+      "id": "hiyori",
+      "zip": "hiyori-thumbs.zip",
+      "count": 99,
+      "bytes": 596286
+    },
+    "konata": {
+      "id": "konata",
+      "zip": "konata-thumbs.zip",
+      "count": 208,
+      "bytes": 1382318
+    },
+    "blue-fat-fish-gif": {
+      "id": "blue-fat-fish-gif",
+      "zip": "blue-fat-fish-gif-thumbs.zip",
+      "count": 157,
+      "bytes": 1100114
+    },
+    "deepseek-fanart": {
+      "id": "deepseek-fanart",
+      "zip": "deepseek-fanart-thumbs.zip",
+      "count": 174,
+      "bytes": 1524140
+    },
+    "laffey2": {
+      "id": "laffey2",
+      "zip": "laffey2-thumbs.zip",
+      "count": 148,
+      "bytes": 1305874
+    },
+    "congyu": {
+      "id": "congyu",
+      "zip": "congyu-thumbs.zip",
+      "count": 83,
+      "bytes": 597216
+    },
+    "clover-days": {
+      "id": "clover-days",
+      "zip": "clover-days-thumbs.zip",
+      "count": 78,
+      "bytes": 536442
+    },
+    "juxueli": {
+      "id": "juxueli",
+      "zip": "juxueli-thumbs.zip",
+      "count": 38,
+      "bytes": 277298
+    },
+    "phoebe": {
+      "id": "phoebe",
+      "zip": "phoebe-thumbs.zip",
+      "count": 101,
+      "bytes": 584598
+    },
+    "aemeath": {
+      "id": "aemeath",
+      "zip": "aemeath-thumbs.zip",
+      "count": 63,
+      "bytes": 496896
+    },
+    "arcaea": {
+      "id": "arcaea",
+      "zip": "arcaea-thumbs.zip",
+      "count": 25,
+      "bytes": 216436
+    }
+  }
+}
