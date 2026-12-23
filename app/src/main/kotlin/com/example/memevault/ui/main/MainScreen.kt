@@ -116,6 +116,7 @@ import com.example.memevault.data.SortMode
 import com.example.memevault.data.UpdatePhase
 import com.example.memevault.engine.ChatAppMediaImporter
 import com.example.memevault.engine.LocalThumbCache
+import com.example.memevault.engine.MemeBackupEngine
 import com.example.memevault.engine.MemeSender
 import com.example.memevault.engine.ShizukuBridge
 import java.io.File
@@ -175,6 +176,18 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
     contract = ActivityResultContracts.OpenDocument()
   ) { zipUri ->
     if (zipUri != null) viewModel.importFromZipPack(zipUri)
+  }
+
+  val backupExportLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/zip")
+  ) { destUri ->
+    if (destUri != null) viewModel.exportFullBackup(destUri)
+  }
+
+  val backupRestoreLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument()
+  ) { srcUri ->
+    if (srcUri != null) viewModel.restoreFullBackup(srcUri)
   }
 
   val mediaPermissionLauncher = rememberLauncherForActivityResult(
@@ -417,6 +430,12 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
               onCheckUpdate = { viewModel.checkForAppUpdate(manual = true) },
               onOpenUpdateDialog = { viewModel.openUpdateDialog() },
               onOpenReleasesPage = { viewModel.openReleasesInBrowser(context) },
+              onExportBackup = { backupExportLauncher.launch(MemeBackupEngine.suggestBackupFileName()) },
+              onRestoreBackup = {
+                backupRestoreLauncher.launch(
+                  arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
+                )
+              },
               onReScanOcr = { viewModel.reScanAllOcr() },
               onOpenChatImport = { viewModel.openChatImport(context) },
               onOpenGitHubRepos = { viewModel.openGitHubRepos() },
@@ -548,6 +567,8 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
       updateState = state.updateState,
       onSelectChannel = { viewModel.selectUpdateChannel(it) },
       onStartDownload = { viewModel.startUpdateDownload(context) },
+      onConfirmMeteredDownload = { viewModel.startUpdateDownload(context, allowMetered = true) },
+      onDismissMeteredPrompt = { viewModel.dismissMeteredPrompt() },
       onRetryWithMirror = {
         viewModel.startUpdateDownload(
           context,

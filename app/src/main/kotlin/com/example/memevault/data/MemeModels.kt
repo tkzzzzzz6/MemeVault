@@ -370,11 +370,34 @@ data class AppUpdateState(
   val lastCheckedAt: Long = 0L,
   val statusDetail: String? = null,
   val errorMessage: String? = null,
-  val showDialog: Boolean = false
+  val showDialog: Boolean = false,
+  val awaitingMeteredConfirm: Boolean = false
 ) {
   val progressFraction: Float
     get() = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
 }
+
+data class BackupExportResult(
+  val exportedMemes: Int,
+  val exportedCollections: Int,
+  val totalBytes: Long,
+  val errorMessage: String? = null
+)
+
+data class BackupRestoreResult(
+  val restoredMemes: Int,
+  val mergedExisting: Int,
+  val restoredCollections: Int,
+  val failed: Int,
+  val errorMessage: String? = null
+)
+
+data class BackupProgressState(
+  val isRunning: Boolean = false,
+  val isRestore: Boolean = false,
+  val completed: Int = 0,
+  val total: Int = 0
+)
 
 data class AppSettings(
   val themeMode: ThemeMode = ThemeMode.SYSTEM,

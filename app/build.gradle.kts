@@ -23,6 +23,7 @@ val releaseStorePassword = signingProp("KEYSTORE_PASSWORD", "storePassword")
 val releaseKeyAlias = signingProp("KEY_ALIAS", "keyAlias")
 val releaseKeyPassword = signingProp("KEY_PASSWORD", "keyPassword")
 val forceDebugSigning = (findProperty("useDebugSigning") as? String)?.equals("true", ignoreCase = true) == true
+val enableAbiSplits = (findProperty("enableAbiSplits") as? String)?.equals("true", ignoreCase = true) == true
 val hasReleaseSigning = !forceDebugSigning &&
   releaseKeystoreFile != null &&
   !releaseStorePassword.isNullOrBlank() &&
@@ -89,6 +90,17 @@ android {
   packaging {
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+  }
+
+  if (enableAbiSplits) {
+    splits {
+      abi {
+        isEnable = true
+        reset()
+        include("arm64-v8a")
+        isUniversalApk = true
+      }
     }
   }
 }

@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import com.example.memevault.engine.ChatAppMediaImporter
 import com.example.memevault.engine.GitHubMemePackSource
 import com.example.memevault.engine.LocalThumbCache
+import com.example.memevault.engine.MemeBackupEngine
 import com.example.memevault.engine.MemeSender
 import com.example.memevault.engine.OfflineOcrEngine
 import com.example.memevault.engine.PerceptualHash
@@ -833,6 +834,190 @@ class MemeRepository(val appContext: Context) {
 
   fun findSimilarGroups(maxDistance: Int): List<SimilarGroup> =
     PerceptualHash.findSimilarGroups(_memes.value, maxDistance)
+
+  suspend fun exportFullBackup(
+    destUri: Uri,
+    appVersion: String,
+    onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }
+  ): BackupExportResult = withContext(Dispatchers.IO) {
+    runCatching {
+      val allMemes = db.getAllMemes()
+      val allCollections = db.getAllCollections()
+      val manifestJson = MemeBackupEngine.buildManifestJson(
+        appVersion = appVersion,
+        collections = allCollections,
+        memes = allMemes,
+        shareUsage = preferences.shareUsage.value,
+        customRepos = preferences.customRepos.value,
+        importedRemoteMap = preferences.importedRemoteMap.value
+      )
+      val outStream = appContext.contentResolver.openOutputStream(destUri)
+        ?: return@withContext BackupExportResult(0, 0, 0L, "无法写入所选备份位置")
+      val (exportedCount, totalBytes) = MemeBackupEngine.writeBackupZip(
+        outputStream = outStream,
+        manifestJson = manifestJson,
+        memesDir = memesDir,
+        memes = allMemes,
+        onProgress = onProgress
+      )
+      BackupExportResult(
+        exportedMemes = exportedCount,
+        exportedCollections = allCollections.size,
+        totalBytes = totalBytes
+      )
+    }.getOrElse { err ->
+      BackupExportResult(0, 0, 0L, err.message ?: "导出备份失败")
+    }
+  }
+
+  suspend fun restoreFullBackup(
+    sourceUri: Uri,
+    onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }
+  ): BackupRestoreResult = withContext(Dispatchers.IO) {
+    val stagingDir = File(appContext.cacheDir, "restore_tmp_${System.currentTimeMillis()}")
+    try {
+      val inputStream = appContext.contentResolver.openInputStream(sourceUri)
+        ?: return@withContext BackupRestoreResult(0, 0, 0, 0, "无法读取所选备份文件")
+      val unpacked = MemeBackupEngine.unpackBackupZip(inputStream, stagingDir)
+        ?: return@withContext BackupRestoreResult(
+          0,
+          0,
+          0,
+          0,
+          "未检测到 MemeVault 备份清单（backup_manifest.json），普通图片压缩包请使用「导入 → 压缩包」"
+        )
+
+      val manifest = unpacked.manifest
+      val existingColsByName = db.getAllCollections().associateBy { it.name }.toMutableMap()
+      var restoredCols = 0
+      manifest.collections.forEach { col ->
+        if (col.name !in existingColsByName) {
+          val id = ensureCollection(col.name, col.emoji)
+          if (id > 0L) {
+            existingColsByName[col.name] = MemeCollection(id, col.name, col.emoji, col.createdAt)
+            restoredCols++
+          }
+        }
+      }
+
+      var restoredMemes = 0
+      var mergedExisting = 0
+      var failed = 0
+      var needsOcr = false
+      val total = manifest.memes.size
+
+      manifest.memes.forEachIndexed { idx, record ->
+        val extractedFile = unpacked.extractedFilesByName[record.fileName]
+        val computedSha = record.sha256.takeIf { it.length == 64 }
+          ?: extractedFile?.let { MemeBackupEngine.sha256OfFile(it) }
+        if (computedSha.isNullOrBlank()) {
+          failed++
+          return@forEachIndexed
+        }
+
+        val targetColIds = record.collectionNames.mapNotNull { colName ->
+          existingColsByName[colName]?.id ?: run {
+            val createdId = ensureCollection(colName, "📁")
+            if (createdId > 0L) {
+              existingColsByName[colName] = MemeCollection(createdId, colName, "📁", System.currentTimeMillis())
+              restoredCols++
+              createdId
+            } else {
+              null
+            }
+          }
+        }.toSet()
+
+        val existing = db.findMemeBySha256(computedSha)
+        if (existing != null) {
+          db.mergeRestoredMemeMetadata(
+            existing = existing,
+            displayName = record.displayName,
+            ocrText = record.ocrText,
+            pinyinFull = record.pinyinFull,
+            pinyinInitials = record.pinyinInitials,
+            tags = record.tags,
+            isFavorite = record.isFavorite,
+            useCount = record.useCount,
+            lastUsedAt = record.lastUsedAt,
+            ocrStatus = record.ocrStatus
+          )
+          targetColIds.forEach { cId -> db.addMemesToCollection(listOf(existing.id), cId) }
+          mergedExisting++
+        } else {
+          if (extractedFile == null || !extractedFile.isFile || extractedFile.length() <= 0L) {
+            failed++
+            return@forEachIndexed
+          }
+          val finalFileName = allocateUniqueMemeFileName(record.fileName, computedSha)
+          val destFile = File(memesDir, finalFileName)
+          extractedFile.copyTo(destFile, overwrite = true)
+
+          val insertedId = db.insertRestoredMeme(
+            fileName = finalFileName,
+            displayName = record.displayName,
+            mimeType = record.mimeType,
+            isAnimated = record.isAnimated,
+            width = record.width,
+            height = record.height,
+            fileSize = destFile.length(),
+            sha256 = computedSha,
+            pHash = record.pHash,
+            ocrText = record.ocrText,
+            pinyinFull = record.pinyinFull,
+            pinyinInitials = record.pinyinInitials,
+            tags = record.tags,
+            isFavorite = record.isFavorite,
+            useCount = record.useCount,
+            lastUsedAt = record.lastUsedAt,
+            createdAt = record.createdAt,
+            ocrStatus = record.ocrStatus
+          )
+          if (insertedId > 0L) {
+            targetColIds.forEach { cId -> db.addMemesToCollection(listOf(insertedId), cId) }
+            restoredMemes++
+            if (record.ocrStatus == OcrStatus.PENDING) needsOcr = true
+          } else {
+            destFile.delete()
+            failed++
+          }
+        }
+
+        if (idx == total - 1 || idx % 8 == 0) {
+          onProgress(idx + 1, total)
+        }
+      }
+
+      preferences.mergeShareUsage(manifest.shareUsage)
+      manifest.customRepos.forEach { preferences.addCustomRepo(it) }
+      if (manifest.importedRemoteMap.isNotEmpty()) {
+        preferences.recordImportedRemotes(manifest.importedRemoteMap)
+      }
+
+      reloadAll()
+      if (needsOcr) schedulePendingOcr()
+
+      BackupRestoreResult(
+        restoredMemes = restoredMemes,
+        mergedExisting = mergedExisting,
+        restoredCollections = restoredCols,
+        failed = failed
+      )
+    } catch (t: Throwable) {
+      BackupRestoreResult(0, 0, 0, 0, t.message ?: "恢复备份失败")
+    } finally {
+      stagingDir.deleteRecursively()
+    }
+  }
+
+  private fun allocateUniqueMemeFileName(preferred: String, sha256: String): String {
+    val clean = MemeBackupEngine.sanitizeSingleFileName(preferred) ?: "mv_${sha256.take(16)}.png"
+    if (!File(memesDir, clean).exists()) return clean
+    val ext = clean.substringAfterLast('.', "png")
+    val candidate = "mv_${sha256.take(16)}.$ext"
+    if (!File(memesDir, candidate).exists()) return candidate
+    return "mv_${sha256.take(12)}_${System.currentTimeMillis()}.$ext"
+  }
 
   private fun queryDisplayName(uri: Uri): String? = runCatching {
     appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)

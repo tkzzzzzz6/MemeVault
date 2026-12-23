@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -62,8 +63,58 @@ object AppUpdateEngine {
   )
 
   const val AUTO_CHECK_COOLDOWN_MS = 24L * 60L * 60L * 1000L
+  const val METERED_WARN_THRESHOLD_BYTES = 5L * 1024L * 1024L
   private const val MAX_APK_BYTES = 150L * 1024L * 1024L
   private const val UPDATES_CACHE_DIR = "updates"
+
+  data class ApkAssetCandidate(
+    val abi: String, // e.g. "arm64-v8a", "universal", or ""
+    val apkName: String,
+    val apkDownloadUrl: String,
+    val apkSizeBytes: Long = 0L,
+    val sha256Url: String? = null,
+    val expectedSha256: String? = null
+  )
+
+  fun deviceSupportedAbis(): List<String> =
+    runCatching { Build.SUPPORTED_ABIS?.toList().orEmpty() }.getOrDefault(emptyList())
+
+  fun isMeteredNetwork(context: Context): Boolean = runCatching {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    cm?.isActiveNetworkMetered == true
+  }.getOrDefault(false)
+
+  fun detectAbiFromApkName(apkName: String): String {
+    val lower = apkName.lowercase(Locale.ROOT)
+    return when {
+      lower.contains("arm64-v8a") -> "arm64-v8a"
+      lower.contains("armeabi-v7a") -> "armeabi-v7a"
+      lower.contains("x86_64") -> "x86_64"
+      lower.contains("x86") -> "x86"
+      lower.contains("universal") -> "universal"
+      else -> ""
+    }
+  }
+
+  /**
+   * Selects the optimal APK for the current device ABI:
+   * 1) Exact match in `supportedAbis` priority order (e.g. `arm64-v8a` ~23 MB vs ~49 MB universal)
+   * 2) Explicit `universal` APK
+   * 3) Legacy untagged single release APK (e.g. `MemeVault-v1.0.0-release.apk`)
+   * 4) First available APK
+   */
+  fun selectBestApkAsset(
+    candidates: List<ApkAssetCandidate>,
+    supportedAbis: List<String> = deviceSupportedAbis()
+  ): ApkAssetCandidate? {
+    if (candidates.isEmpty()) return null
+    for (abi in supportedAbis) {
+      candidates.firstOrNull { it.abi.equals(abi, ignoreCase = true) }?.let { return it }
+    }
+    candidates.firstOrNull { it.abi.equals("universal", ignoreCase = true) }?.let { return it }
+    candidates.firstOrNull { it.abi.isEmpty() }?.let { return it }
+    return candidates.first()
+  }
 
   private val MIRROR_PREFIXES = listOf(
     "https://gh-proxy.com/",
@@ -201,7 +252,8 @@ object AppUpdateEngine {
 
   fun parseGitHubReleaseJson(
     rawJson: String,
-    sourceLabel: String = "GitHub Releases"
+    sourceLabel: String = "GitHub Releases",
+    supportedAbis: List<String> = deviceSupportedAbis()
   ): AppReleaseInfo? {
     return runCatching {
       val root = JSONObject(rawJson)
@@ -216,10 +268,8 @@ object AppUpdateEngine {
       val publishedAt = root.optString("published_at").trim()
 
       val assets = root.optJSONArray("assets") ?: return null
-      var apkName = ""
-      var apkUrl = ""
-      var apkSize = 0L
-      var shaUrl: String? = null
+      val shaByName = LinkedHashMap<String, String>()
+      val rawApks = mutableListOf<Triple<String, String, Long>>()
 
       for (i in 0 until assets.length()) {
         val asset = assets.optJSONObject(i) ?: continue
@@ -227,19 +277,27 @@ object AppUpdateEngine {
         val url = asset.optString("browser_download_url").trim()
         if (name.isEmpty() || url.isEmpty()) continue
         when {
-          name.endsWith(".apk", ignoreCase = true) && (apkUrl.isEmpty() || name.contains("release", ignoreCase = true)) -> {
-            apkName = name
-            apkUrl = url
-            apkSize = asset.optLong("size", 0L)
+          name.endsWith(".apk", ignoreCase = true) -> {
+            rawApks += Triple(name, url, asset.optLong("size", 0L))
           }
-          name.endsWith(".apk.sha256", ignoreCase = true) || name.endsWith(".sha256", ignoreCase = true) -> {
-            if (shaUrl == null || name.contains("release", ignoreCase = true)) {
-              shaUrl = url
-            }
+          name.endsWith(".sha256", ignoreCase = true) -> {
+            shaByName[name.lowercase(Locale.ROOT)] = url
           }
         }
       }
-      if (apkUrl.isEmpty()) return null
+      val apkCandidates = rawApks.map { (name, url, size) ->
+        val exactShaUrl = shaByName["${name.lowercase(Locale.ROOT)}.sha256"]
+          ?: shaByName.entries.firstOrNull { it.key.contains(name.substringBeforeLast('.').lowercase(Locale.ROOT)) }?.value
+          ?: if (rawApks.size == 1) shaByName.values.firstOrNull() else null
+        ApkAssetCandidate(
+          abi = detectAbiFromApkName(name),
+          apkName = name,
+          apkDownloadUrl = url,
+          apkSizeBytes = size,
+          sha256Url = exactShaUrl
+        )
+      }
+      val chosen = selectBestApkAsset(apkCandidates, supportedAbis) ?: return null
 
       AppReleaseInfo(
         tagName = tagName,
@@ -247,11 +305,11 @@ object AppUpdateEngine {
         versionCode = semVer.toVersionCode(),
         title = title,
         changelog = extractConciseChangelog(body),
-        apkName = apkName,
-        apkDownloadUrl = apkUrl,
-        apkSizeBytes = apkSize,
-        sha256Url = shaUrl,
-        expectedSha256 = null,
+        apkName = chosen.apkName,
+        apkDownloadUrl = chosen.apkDownloadUrl,
+        apkSizeBytes = chosen.apkSizeBytes,
+        sha256Url = chosen.sha256Url,
+        expectedSha256 = chosen.expectedSha256,
         htmlUrl = htmlUrl,
         publishedAt = publishedAt,
         sourceLabel = sourceLabel
@@ -261,7 +319,8 @@ object AppUpdateEngine {
 
   fun parseCdnReleaseJson(
     rawJson: String,
-    sourceLabel: String = "CDN 镜像"
+    sourceLabel: String = "CDN 镜像",
+    supportedAbis: List<String> = deviceSupportedAbis()
   ): AppReleaseInfo? {
     return runCatching {
       val root = JSONObject(rawJson)
@@ -270,10 +329,41 @@ object AppUpdateEngine {
       val semVer = parseSemVer(tagName) ?: return null
       val versionName = root.optString("versionName").trim().ifEmpty { tagName.removePrefix("v").removePrefix("V") }
       val versionCode = root.optLong("versionCode", 0L).takeIf { it > 0L } ?: semVer.toVersionCode()
-      val apkUrl = root.optString("apkDownloadUrl").trim()
-      if (apkUrl.isEmpty()) return null
-      val apkName = root.optString("apkName").trim().ifEmpty { apkUrl.substringAfterLast('/') }
-      val sha256 = parseSha256Text(root.optString("sha256"))
+
+      val candidates = mutableListOf<ApkAssetCandidate>()
+      val apksArr = root.optJSONArray("apks")
+      if (apksArr != null) {
+        for (i in 0 until apksArr.length()) {
+          val item = apksArr.optJSONObject(i) ?: continue
+          val url = item.optString("apkDownloadUrl").trim()
+          if (url.isEmpty()) continue
+          val name = item.optString("apkName").trim().ifEmpty { url.substringAfterLast('/') }
+          val abi = item.optString("abi").trim().ifEmpty { detectAbiFromApkName(name) }
+          candidates += ApkAssetCandidate(
+            abi = abi,
+            apkName = name,
+            apkDownloadUrl = url,
+            apkSizeBytes = item.optLong("apkSizeBytes", 0L),
+            sha256Url = item.optString("sha256Url").trim().ifEmpty { null },
+            expectedSha256 = parseSha256Text(item.optString("sha256"))
+          )
+        }
+      }
+      if (candidates.isEmpty()) {
+        val topUrl = root.optString("apkDownloadUrl").trim()
+        if (topUrl.isNotEmpty()) {
+          val topName = root.optString("apkName").trim().ifEmpty { topUrl.substringAfterLast('/') }
+          candidates += ApkAssetCandidate(
+            abi = detectAbiFromApkName(topName),
+            apkName = topName,
+            apkDownloadUrl = topUrl,
+            apkSizeBytes = root.optLong("apkSizeBytes", 0L),
+            sha256Url = root.optString("sha256Url").trim().ifEmpty { null },
+            expectedSha256 = parseSha256Text(root.optString("sha256"))
+          )
+        }
+      }
+      val chosen = selectBestApkAsset(candidates, supportedAbis) ?: return null
 
       AppReleaseInfo(
         tagName = tagName,
@@ -281,11 +371,11 @@ object AppUpdateEngine {
         versionCode = versionCode,
         title = root.optString("title").trim().ifEmpty { "MemeVault $tagName" },
         changelog = extractConciseChangelog(root.optString("changelog").trim()),
-        apkName = apkName,
-        apkDownloadUrl = apkUrl,
-        apkSizeBytes = root.optLong("apkSizeBytes", 0L),
-        sha256Url = root.optString("sha256Url").trim().ifEmpty { null },
-        expectedSha256 = sha256,
+        apkName = chosen.apkName,
+        apkDownloadUrl = chosen.apkDownloadUrl,
+        apkSizeBytes = chosen.apkSizeBytes,
+        sha256Url = chosen.sha256Url,
+        expectedSha256 = chosen.expectedSha256,
         htmlUrl = root.optString("htmlUrl").trim().ifEmpty { "$RELEASES_HTML_URL/tag/$tagName" },
         publishedAt = root.optString("publishedAt").trim(),
         sourceLabel = sourceLabel
@@ -451,24 +541,42 @@ object AppUpdateEngine {
         val finalUrl = resp.request.url.toString()
         val tag = parseReleaseTagFromRedirectUrl(finalUrl) ?: return@use null
         val semVer = parseSemVer(tag) ?: return@use null
-        val apkName = "MemeVault-$tag-release.apk"
-        val apkUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$tag/$apkName"
-        val shaUrl = "$apkUrl.sha256"
-        val apkSize = runCatching {
-          val headApk = Request.Builder().url(apkUrl).head().header("User-Agent", userAgent).build()
-          metaClient.newCall(headApk).awaitResponse().use { r ->
-            if (r.isSuccessful) r.header("Content-Length")?.toLongOrNull() ?: 0L else 0L
+        val abis = deviceSupportedAbis()
+        val candidateNames = buildList {
+          if (abis.any { it.equals("arm64-v8a", ignoreCase = true) }) {
+            add("MemeVault-$tag-arm64-v8a-release.apk")
           }
-        }.getOrDefault(0L)
+          add("MemeVault-$tag-universal-release.apk")
+          add("MemeVault-$tag-release.apk")
+        }
+        var chosenName = candidateNames.last()
+        var chosenUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$tag/$chosenName"
+        var chosenSize = 0L
+        for (name in candidateNames) {
+          val url = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$tag/$name"
+          val probed = runCatching {
+            val headApk = Request.Builder().url(url).head().header("User-Agent", userAgent).build()
+            metaClient.newCall(headApk).awaitResponse().use { r ->
+              if (r.isSuccessful) (r.header("Content-Length")?.toLongOrNull() ?: 0L) else -1L
+            }
+          }.getOrDefault(-1L)
+          if (probed >= 0L) {
+            chosenName = name
+            chosenUrl = url
+            chosenSize = probed
+            break
+          }
+        }
+        val shaUrl = "$chosenUrl.sha256"
         AppReleaseInfo(
           tagName = tag,
           versionName = tag.removePrefix("v").removePrefix("V"),
           versionCode = semVer.toVersionCode(),
           title = "MemeVault $tag",
           changelog = "检测到 GitHub 最新正式版 $tag（当前通过网页通道获取，点击「浏览器」可查看完整图文说明）。",
-          apkName = apkName,
-          apkDownloadUrl = apkUrl,
-          apkSizeBytes = apkSize,
+          apkName = chosenName,
+          apkDownloadUrl = chosenUrl,
+          apkSizeBytes = chosenSize,
           sha256Url = shaUrl,
           expectedSha256 = null,
           htmlUrl = "$RELEASES_HTML_URL/tag/$tag",

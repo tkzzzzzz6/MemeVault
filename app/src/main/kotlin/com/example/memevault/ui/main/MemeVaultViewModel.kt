@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.memevault.data.AppSettings
 import com.example.memevault.data.AppUpdateState
+import com.example.memevault.data.BackupProgressState
 import com.example.memevault.data.BoundGitHubRepo
 import com.example.memevault.data.ChatImportSource
 import com.example.memevault.data.ChatMediaCandidate
@@ -100,7 +101,8 @@ data class MemeVaultUiState(
   val shizukuEntries: List<ShizukuCacheEntry> = emptyList(),
   val isScanningShizuku: Boolean = false,
   val updateState: AppUpdateState = AppUpdateState(),
-  val showUpdateBadge: Boolean = false
+  val showUpdateBadge: Boolean = false,
+  val backupProgress: BackupProgressState = BackupProgressState()
 ) {
   val isSelectionMode: Boolean get() = selectedIds.isNotEmpty()
   val ocrIndexedCount: Int get() = allMemes.count { it.ocrStatus == OcrStatus.DONE && it.ocrText.isNotBlank() }
@@ -130,7 +132,8 @@ private data class LocalControls(
   val isScanningShizuku: Boolean = false,
   val packDetailState: PackDetailState = PackDetailState(),
   val updateState: AppUpdateState = AppUpdateState(),
-  val ignoredUpdateTag: String? = null
+  val ignoredUpdateTag: String? = null,
+  val backupProgress: BackupProgressState = BackupProgressState()
 )
 
 private data class SystemStatusBundle(
@@ -290,7 +293,8 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       isScanningShizuku = ctrl.isScanningShizuku,
       updateState = ctrl.updateState,
       showUpdateBadge = ctrl.updateState.hasNewerRelease &&
-        ctrl.updateState.latestRelease?.tagName != ctrl.ignoredUpdateTag
+        ctrl.updateState.latestRelease?.tagName != ctrl.ignoredUpdateTag,
+      backupProgress = ctrl.backupProgress
     )
   }
     .flowOn(Dispatchers.Default)
@@ -1020,7 +1024,15 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   }
 
   fun dismissUpdateDialog() {
-    controls.update { it.copy(updateState = it.updateState.copy(showDialog = false)) }
+    controls.update {
+      it.copy(updateState = it.updateState.copy(showDialog = false, awaitingMeteredConfirm = false))
+    }
+  }
+
+  fun dismissMeteredPrompt() {
+    controls.update {
+      it.copy(updateState = it.updateState.copy(awaitingMeteredConfirm = false))
+    }
   }
 
   fun ignoreCurrentUpdate() {
@@ -1029,7 +1041,7 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
     controls.update {
       it.copy(
         ignoredUpdateTag = tag,
-        updateState = it.updateState.copy(showDialog = false)
+        updateState = it.updateState.copy(showDialog = false, awaitingMeteredConfirm = false)
       )
     }
     _messages.tryEmit("已忽略 $tag，仍可在设置页随时手动更新")
@@ -1037,14 +1049,33 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
 
   fun selectUpdateChannel(channel: UpdateDownloadChannel) {
     controls.update {
-      it.copy(updateState = it.updateState.copy(downloadChannel = channel))
+      it.copy(updateState = it.updateState.copy(downloadChannel = channel, awaitingMeteredConfirm = false))
     }
   }
 
-  fun startUpdateDownload(context: Context, overrideChannel: UpdateDownloadChannel? = null) {
+  fun startUpdateDownload(
+    context: Context,
+    overrideChannel: UpdateDownloadChannel? = null,
+    allowMetered: Boolean = false
+  ) {
     val cur = controls.value.updateState
     val release = cur.latestRelease ?: return
     val channel = overrideChannel ?: cur.downloadChannel
+    if (!allowMetered &&
+      AppUpdateEngine.isMeteredNetwork(context) &&
+      (release.apkSizeBytes <= 0L || release.apkSizeBytes >= AppUpdateEngine.METERED_WARN_THRESHOLD_BYTES)
+    ) {
+      controls.update {
+        it.copy(
+          updateState = it.updateState.copy(
+            downloadChannel = channel,
+            awaitingMeteredConfirm = true,
+            showDialog = true
+          )
+        )
+      }
+      return
+    }
     activeUpdateDownloadJob?.cancel()
 
     controls.update {
@@ -1056,7 +1087,8 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
           totalBytes = release.apkSizeBytes,
           statusDetail = "正在通过「${channel.label}」下载安装包…",
           errorMessage = null,
-          showDialog = true
+          showDialog = true,
+          awaitingMeteredConfirm = false
         )
       )
     }
@@ -1253,6 +1285,62 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       )
     }.onFailure {
       _messages.tryEmit("无法打开浏览器：$url")
+    }
+  }
+
+  fun exportFullBackup(destUri: Uri) {
+    if (controls.value.backupProgress.isRunning) return
+    val total = uiState.value.allMemes.size
+    controls.update {
+      it.copy(backupProgress = BackupProgressState(isRunning = true, isRestore = false, completed = 0, total = total))
+    }
+    viewModelScope.launch {
+      val res = repo.exportFullBackup(
+        destUri = destUri,
+        appVersion = installedVersion.versionName,
+        onProgress = { done, all ->
+          controls.update {
+            it.copy(backupProgress = BackupProgressState(isRunning = true, isRestore = false, completed = done, total = all))
+          }
+        }
+      )
+      controls.update { it.copy(backupProgress = BackupProgressState()) }
+      if (res.errorMessage != null) {
+        _messages.tryEmit("导出备份失败：${res.errorMessage}")
+      } else {
+        _messages.tryEmit(
+          "备份完成：已导出 ${res.exportedMemes} 张表情与 ${res.exportedCollections} 个分组（${AppUpdateEngine.formatBytes(res.totalBytes)}）"
+        )
+      }
+    }
+  }
+
+  fun restoreFullBackup(sourceUri: Uri) {
+    if (controls.value.backupProgress.isRunning) return
+    controls.update {
+      it.copy(backupProgress = BackupProgressState(isRunning = true, isRestore = true, completed = 0, total = 0))
+    }
+    viewModelScope.launch {
+      val res = repo.restoreFullBackup(
+        sourceUri = sourceUri,
+        onProgress = { done, all ->
+          controls.update {
+            it.copy(backupProgress = BackupProgressState(isRunning = true, isRestore = true, completed = done, total = all))
+          }
+        }
+      )
+      controls.update { it.copy(backupProgress = BackupProgressState()) }
+      if (res.errorMessage != null) {
+        _messages.tryEmit("恢复备份失败：${res.errorMessage}")
+      } else {
+        val parts = buildList {
+          if (res.restoredMemes > 0) add("恢复 ${res.restoredMemes} 张新表情")
+          if (res.mergedExisting > 0) add("合并 ${res.mergedExisting} 张已有表情元数据")
+          if (res.restoredCollections > 0) add("新增 ${res.restoredCollections} 个分组")
+          if (res.failed > 0) add("${res.failed} 张失败")
+        }.ifEmpty { listOf("所有表情与分组均已是最新") }
+        _messages.tryEmit("备份恢复完成：${parts.joinToString("，")}")
+      }
     }
   }
 

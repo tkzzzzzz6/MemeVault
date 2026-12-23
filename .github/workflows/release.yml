@@ -77,7 +77,7 @@ jobs:
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Run Unit Tests, Lint & Assemble Release APK
+      - name: Run Unit Tests, Lint & Assemble Release APKs (ABI Splits + Universal)
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.path }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -85,32 +85,53 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew testDebugUnitTest lintVitalRelease assembleRelease \
+            -PenableAbiSplits=true \
             -PversionName="${{ steps.version.outputs.version_name }}" \
             -PversionCode="${{ steps.version.outputs.version_code }}" \
             --no-daemon
 
-      - name: Package & Verify Signed Release APK
+      - name: Package & Verify Signed Release APKs
         id: pkg
         shell: bash
         run: |
+          set -euo pipefail
           OUT_DIR="${RUNNER_TEMP}/release-assets"
           mkdir -p "$OUT_DIR"
-          APK_NAME="MemeVault-${{ steps.version.outputs.tag }}-release.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$OUT_DIR/$APK_NAME"
+          TAG="${{ steps.version.outputs.tag }}"
+
+          ARM64_SRC="app/build/outputs/apk/release/app-arm64-v8a-release.apk"
+          UNIV_SRC="app/build/outputs/apk/release/app-universal-release.apk"
+          ARM64_NAME="MemeVault-${TAG}-arm64-v8a-release.apk"
+          UNIV_NAME="MemeVault-${TAG}-universal-release.apk"
+
+          cp "$ARM64_SRC" "$OUT_DIR/$ARM64_NAME"
+          cp "$UNIV_SRC" "$OUT_DIR/$UNIV_NAME"
 
           APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$OUT_DIR/$APK_NAME"
+            "$APKSIGNER" verify --print-certs "$OUT_DIR/$ARM64_NAME"
+            "$APKSIGNER" verify --print-certs "$OUT_DIR/$UNIV_NAME"
           fi
 
-          (cd "$OUT_DIR" && sha256sum "$APK_NAME" > "${APK_NAME}.sha256")
-          APK_SHA256="$(awk '{print $1}' "$OUT_DIR/${APK_NAME}.sha256")"
-          APK_SIZE="$(stat -c%s "$OUT_DIR/$APK_NAME")"
-          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
-          echo "apk_size=$APK_SIZE" >> "$GITHUB_OUTPUT"
-          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
-          echo "apk_path=$OUT_DIR/$APK_NAME" >> "$GITHUB_OUTPUT"
-          echo "sha_path=$OUT_DIR/${APK_NAME}.sha256" >> "$GITHUB_OUTPUT"
+          (cd "$OUT_DIR" && sha256sum "$ARM64_NAME" > "${ARM64_NAME}.sha256")
+          (cd "$OUT_DIR" && sha256sum "$UNIV_NAME" > "${UNIV_NAME}.sha256")
+
+          ARM64_SHA="$(awk '{print $1}' "$OUT_DIR/${ARM64_NAME}.sha256")"
+          ARM64_SIZE="$(stat -c%s "$OUT_DIR/$ARM64_NAME")"
+          UNIV_SHA="$(awk '{print $1}' "$OUT_DIR/${UNIV_NAME}.sha256")"
+          UNIV_SIZE="$(stat -c%s "$OUT_DIR/$UNIV_NAME")"
+
+          echo "arm64_name=$ARM64_NAME" >> "$GITHUB_OUTPUT"
+          echo "arm64_size=$ARM64_SIZE" >> "$GITHUB_OUTPUT"
+          echo "arm64_sha256=$ARM64_SHA" >> "$GITHUB_OUTPUT"
+          echo "arm64_path=$OUT_DIR/$ARM64_NAME" >> "$GITHUB_OUTPUT"
+          echo "arm64_sha_path=$OUT_DIR/${ARM64_NAME}.sha256" >> "$GITHUB_OUTPUT"
+
+          echo "univ_name=$UNIV_NAME" >> "$GITHUB_OUTPUT"
+          echo "univ_size=$UNIV_SIZE" >> "$GITHUB_OUTPUT"
+          echo "univ_sha256=$UNIV_SHA" >> "$GITHUB_OUTPUT"
+          echo "univ_path=$OUT_DIR/$UNIV_NAME" >> "$GITHUB_OUTPUT"
+          echo "univ_sha_path=$OUT_DIR/${UNIV_NAME}.sha256" >> "$GITHUB_OUTPUT"
 
       - name: Clean temporary keystore
         if: always() && steps.keystore.outputs.has_keystore == 'true'
@@ -134,12 +155,13 @@ jobs:
           - **离线中文 OCR & 拼音检索**：内置 ML Kit 中文识别与 Pinyin4j，支持汉字 / 全拼 / 首字母多词检索，零联网零上传。
           - **一步直发 20+ 聊天软件**：大图页原生图标高频自排序直发（退出当前图片后才重排防误触），支持微信 / QQ / TIM / 企业微信 / 钉钉 / 飞书 / Telegram / Discord / WhatsApp / 小红书 / B站等；支持长按拖入系统小窗及可选「真·单帧 GIF89a」编码。
           - **表情包广场（社区精选）**：内置 15+ 开源二次元动漫与游戏表情包（1,658+ 张，含大量动图），支持按分类/子情绪挑图、OkHttp HTTP/2 三节点竞速与云端预制 WebP 缩略图包极速加载。
-          - **全渠道表情导入（含 Shizuku 深度缓存）**：支持 Shizuku 授权直扫 QQ / 微信 / Telegram / WhatsApp / Discord 私有缓存，同时支持聊天相册扫描、剪贴板粘贴、SAF 目录（含无后缀与微信 `.dat` 解码）、`.zip` 表情包及系统分享菜单直收。
-          - **相似表情智能去重**：基于 64-bit 感知哈希（pHash）与汉明距离阈值聚类，保留高分辨率原图。
+          - **全渠道表情导入 & 一键完整备份**：支持 Shizuku 深度缓存直扫、相册/剪贴板/SAF/压缩包导入，以及单文件 `.zip` 完整备份与无损合并恢复。
+          - **应用内自动检查更新**：支持 GitHub Releases + CDN 四级零限流检测、按设备 ABI 自动匹配精简安装包、SHA-256 强校验与签名预检。
           EOF
             printf '\n### 下载与校验\n'
-            printf -- '- 安装包：`MemeVault-%s-release.apk`（Android 9+ / API 28+，支持 Android 16 预测性返回与 120Hz）\n' "${{ steps.version.outputs.tag }}"
-            printf -- '- 校验文件：`MemeVault-%s-release.apk.sha256`\n' "${{ steps.version.outputs.tag }}"
+            printf -- '- **推荐下载（绝大多数手机 / 64 位 ARM）**：`%s` + `%s.sha256`\n' "${{ steps.pkg.outputs.arm64_name }}" "${{ steps.pkg.outputs.arm64_name }}"
+            printf -- '- **通用完整版（模拟器 / 32 位旧设备）**：`%s` + `%s.sha256`\n' "${{ steps.pkg.outputs.univ_name }}" "${{ steps.pkg.outputs.univ_name }}"
+            printf -- '- 系统要求：Android 9+（API 28+），支持 Android 16 预测性返回与 120Hz\n'
           } > "$BODY_FILE"
           echo "body_path=$BODY_FILE" >> "$GITHUB_OUTPUT"
           echo "changelog_path=$CHANGELOG_ONLY" >> "$GITHUB_OUTPUT"
@@ -153,8 +175,10 @@ jobs:
           generate_release_notes: false
           body_path: ${{ steps.changelog.outputs.body_path }}
           files: |
-            ${{ steps.pkg.outputs.apk_path }}
-            ${{ steps.pkg.outputs.sha_path }}
+            ${{ steps.pkg.outputs.arm64_path }}
+            ${{ steps.pkg.outputs.arm64_sha_path }}
+            ${{ steps.pkg.outputs.univ_path }}
+            ${{ steps.pkg.outputs.univ_sha_path }}
 
       - name: Publish latest-release.json to CDN mirror branch
         if: steps.version.outputs.is_prerelease == 'false'
@@ -164,9 +188,12 @@ jobs:
           REL_TAG: ${{ steps.version.outputs.tag }}
           REL_VER_NAME: ${{ steps.version.outputs.version_name }}
           REL_VER_CODE: ${{ steps.version.outputs.version_code }}
-          REL_APK_NAME: ${{ steps.pkg.outputs.apk_name }}
-          REL_APK_SIZE: ${{ steps.pkg.outputs.apk_size }}
-          REL_APK_SHA256: ${{ steps.pkg.outputs.apk_sha256 }}
+          ARM64_NAME: ${{ steps.pkg.outputs.arm64_name }}
+          ARM64_SIZE: ${{ steps.pkg.outputs.arm64_size }}
+          ARM64_SHA256: ${{ steps.pkg.outputs.arm64_sha256 }}
+          UNIV_NAME: ${{ steps.pkg.outputs.univ_name }}
+          UNIV_SIZE: ${{ steps.pkg.outputs.univ_size }}
+          UNIV_SHA256: ${{ steps.pkg.outputs.univ_sha256 }}
           REL_CHANGELOG_PATH: ${{ steps.changelog.outputs.changelog_path }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -178,19 +205,39 @@ jobs:
 
           repo = os.environ["GH_REPO"]
           tag = os.environ["REL_TAG"]
-          apk_name = os.environ["REL_APK_NAME"]
+          arm64_name = os.environ["ARM64_NAME"]
+          univ_name = os.environ["UNIV_NAME"]
           changelog = pathlib.Path(os.environ["REL_CHANGELOG_PATH"]).read_text(encoding="utf-8").strip()
+          base = f"https://github.com/{repo}/releases/download/{tag}"
           payload = {
             "tag": tag,
             "versionName": os.environ["REL_VER_NAME"],
             "versionCode": int(os.environ["REL_VER_CODE"]),
             "title": f"MemeVault {tag}",
             "changelog": changelog,
-            "apkName": apk_name,
-            "apkSizeBytes": int(os.environ["REL_APK_SIZE"]),
-            "sha256": os.environ["REL_APK_SHA256"],
-            "apkDownloadUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk_name}",
-            "sha256Url": f"https://github.com/{repo}/releases/download/{tag}/{apk_name}.sha256",
+            "apkName": univ_name,
+            "apkSizeBytes": int(os.environ["UNIV_SIZE"]),
+            "sha256": os.environ["UNIV_SHA256"],
+            "apkDownloadUrl": f"{base}/{univ_name}",
+            "sha256Url": f"{base}/{univ_name}.sha256",
+            "apks": [
+              {
+                "abi": "arm64-v8a",
+                "apkName": arm64_name,
+                "apkSizeBytes": int(os.environ["ARM64_SIZE"]),
+                "sha256": os.environ["ARM64_SHA256"],
+                "apkDownloadUrl": f"{base}/{arm64_name}",
+                "sha256Url": f"{base}/{arm64_name}.sha256",
+              },
+              {
+                "abi": "universal",
+                "apkName": univ_name,
+                "apkSizeBytes": int(os.environ["UNIV_SIZE"]),
+                "sha256": os.environ["UNIV_SHA256"],
+                "apkDownloadUrl": f"{base}/{univ_name}",
+                "sha256Url": f"{base}/{univ_name}.sha256",
+              },
+            ],
             "htmlUrl": f"https://github.com/{repo}/releases/tag/{tag}",
             "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
           }

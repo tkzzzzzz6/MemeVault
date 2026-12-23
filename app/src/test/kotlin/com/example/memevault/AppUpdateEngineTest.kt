@@ -160,4 +160,74 @@ class AppUpdateEngineTest {
       AppUpdateEngine.parseReleaseTagFromRedirectUrl("https://github.com/tkzzzzzz6/MemeVault/releases")
     )
   }
+
+  @Test
+  fun abiAwareSelection_prefersArm64OnPhoneAndUniversalOnX86Emulator() {
+    val ghJson = """
+      {
+        "tag_name": "v1.1.0",
+        "name": "MemeVault v1.1.0",
+        "draft": false,
+        "prerelease": false,
+        "body": "### 本次更新内容\n- ABI split",
+        "assets": [
+          {
+            "name": "MemeVault-v1.1.0-arm64-v8a-release.apk",
+            "size": 24000000,
+            "browser_download_url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.1.0/MemeVault-v1.1.0-arm64-v8a-release.apk"
+          },
+          {
+            "name": "MemeVault-v1.1.0-arm64-v8a-release.apk.sha256",
+            "size": 96,
+            "browser_download_url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.1.0/MemeVault-v1.1.0-arm64-v8a-release.apk.sha256"
+          },
+          {
+            "name": "MemeVault-v1.1.0-universal-release.apk",
+            "size": 49000000,
+            "browser_download_url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.1.0/MemeVault-v1.1.0-universal-release.apk"
+          },
+          {
+            "name": "MemeVault-v1.1.0-universal-release.apk.sha256",
+            "size": 96,
+            "browser_download_url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.1.0/MemeVault-v1.1.0-universal-release.apk.sha256"
+          }
+        ]
+      }
+    """.trimIndent()
+
+    val arm64Pick = AppUpdateEngine.parseGitHubReleaseJson(ghJson, supportedAbis = listOf("arm64-v8a", "armeabi-v7a"))
+    assertNotNull(arm64Pick)
+    assertEquals("MemeVault-v1.1.0-arm64-v8a-release.apk", arm64Pick!!.apkName)
+    assertTrue(arm64Pick.sha256Url!!.endsWith("arm64-v8a-release.apk.sha256"))
+
+    val x86Pick = AppUpdateEngine.parseGitHubReleaseJson(ghJson, supportedAbis = listOf("x86_64", "x86"))
+    assertNotNull(x86Pick)
+    assertEquals("MemeVault-v1.1.0-universal-release.apk", x86Pick!!.apkName)
+    assertTrue(x86Pick.sha256Url!!.endsWith("universal-release.apk.sha256"))
+
+    val shaArm = "1".repeat(64)
+    val shaUniv = "2".repeat(64)
+    val cdnJson = """
+      {
+        "tag": "v1.1.0",
+        "versionName": "1.1.0",
+        "versionCode": 10100,
+        "apkName": "MemeVault-v1.1.0-universal-release.apk",
+        "apkSizeBytes": 49000000,
+        "sha256": "$shaUniv",
+        "apkDownloadUrl": "https://example.com/univ.apk",
+        "apks": [
+          { "abi": "arm64-v8a", "apkName": "MemeVault-v1.1.0-arm64-v8a-release.apk", "apkSizeBytes": 24000000, "sha256": "$shaArm", "apkDownloadUrl": "https://example.com/arm64.apk" },
+          { "abi": "universal", "apkName": "MemeVault-v1.1.0-universal-release.apk", "apkSizeBytes": 49000000, "sha256": "$shaUniv", "apkDownloadUrl": "https://example.com/univ.apk" }
+        ]
+      }
+    """.trimIndent()
+    val cdnArm = AppUpdateEngine.parseCdnReleaseJson(cdnJson, supportedAbis = listOf("arm64-v8a"))
+    assertEquals(shaArm, cdnArm!!.expectedSha256)
+    assertEquals("MemeVault-v1.1.0-arm64-v8a-release.apk", cdnArm.apkName)
+
+    val cdnUniv = AppUpdateEngine.parseCdnReleaseJson(cdnJson, supportedAbis = listOf("x86_64"))
+    assertEquals(shaUniv, cdnUniv!!.expectedSha256)
+    assertEquals("MemeVault-v1.1.0-universal-release.apk", cdnUniv.apkName)
+  }
 }

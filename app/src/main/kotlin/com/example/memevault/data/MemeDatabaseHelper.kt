@@ -97,6 +97,129 @@ class MemeDatabaseHelper(context: Context) :
     }
   }
 
+  fun findMemeBySha256(sha256: String): MemeItem? {
+    readableDatabase.rawQuery(
+      """
+      SELECT id, file_name, display_name, mime_type, is_animated, width, height, file_size,
+             sha256, phash, ocr_text, pinyin_full, pinyin_initials, tags, is_favorite,
+             use_count, last_used_at, created_at, ocr_status
+      FROM memes WHERE sha256 = ? LIMIT 1
+      """.trimIndent(),
+      arrayOf(sha256)
+    ).use { c ->
+      if (!c.moveToFirst()) return null
+      return MemeItem(
+        id = c.getLong(0),
+        fileName = c.getString(1),
+        displayName = c.getString(2),
+        mimeType = c.getString(3),
+        isAnimated = c.getInt(4) == 1,
+        width = c.getInt(5),
+        height = c.getInt(6),
+        fileSize = c.getLong(7),
+        sha256 = c.getString(8),
+        pHash = c.getLong(9),
+        ocrText = c.getString(10),
+        pinyinFull = c.getString(11),
+        pinyinInitials = c.getString(12),
+        tags = c.getString(13),
+        isFavorite = c.getInt(14) == 1,
+        useCount = c.getInt(15),
+        lastUsedAt = c.getLong(16),
+        createdAt = c.getLong(17),
+        ocrStatus = OcrStatus.fromInt(c.getInt(18))
+      )
+    }
+  }
+
+  fun insertRestoredMeme(
+    fileName: String,
+    displayName: String,
+    mimeType: String,
+    isAnimated: Boolean,
+    width: Int,
+    height: Int,
+    fileSize: Long,
+    sha256: String,
+    pHash: Long,
+    ocrText: String,
+    pinyinFull: String,
+    pinyinInitials: String,
+    tags: String,
+    isFavorite: Boolean,
+    useCount: Int,
+    lastUsedAt: Long,
+    createdAt: Long,
+    ocrStatus: OcrStatus
+  ): Long {
+    val cv = ContentValues().apply {
+      put("file_name", fileName)
+      put("display_name", displayName)
+      put("mime_type", mimeType)
+      put("is_animated", if (isAnimated) 1 else 0)
+      put("width", width)
+      put("height", height)
+      put("file_size", fileSize)
+      put("sha256", sha256)
+      put("phash", pHash)
+      put("ocr_text", ocrText)
+      put("pinyin_full", pinyinFull)
+      put("pinyin_initials", pinyinInitials)
+      put("tags", tags)
+      put("is_favorite", if (isFavorite) 1 else 0)
+      put("use_count", useCount.coerceAtLeast(0))
+      put("last_used_at", lastUsedAt.coerceAtLeast(0L))
+      put("created_at", if (createdAt > 0L) createdAt else System.currentTimeMillis())
+      put("ocr_status", ocrStatus.value)
+    }
+    return writableDatabase.insertWithOnConflict("memes", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+  }
+
+  fun mergeRestoredMemeMetadata(
+    existing: MemeItem,
+    displayName: String,
+    ocrText: String,
+    pinyinFull: String,
+    pinyinInitials: String,
+    tags: String,
+    isFavorite: Boolean,
+    useCount: Int,
+    lastUsedAt: Long,
+    ocrStatus: OcrStatus
+  ) {
+    val mergedDisplayName = existing.displayName.ifBlank { displayName }
+    val mergedOcr = existing.ocrText.ifBlank { ocrText }
+    val mergedTags = (existing.tags.split(' ', ',', '，') + tags.split(' ', ',', '，'))
+      .map { it.trim() }
+      .filter { it.isNotEmpty() }
+      .distinct()
+      .joinToString(" ")
+    val mergedPyFull = existing.pinyinFull.ifBlank { pinyinFull }
+    val mergedPyInit = existing.pinyinInitials.ifBlank { pinyinInitials }
+    val mergedFav = existing.isFavorite || isFavorite
+    val mergedUse = maxOf(existing.useCount, useCount)
+    val mergedLastUsed = maxOf(existing.lastUsedAt, lastUsedAt)
+    val mergedOcrStatus = if (existing.ocrStatus == OcrStatus.DONE || mergedOcr.isNotBlank()) {
+      OcrStatus.DONE
+    } else if (existing.ocrStatus == OcrStatus.PENDING && ocrStatus != OcrStatus.PENDING) {
+      ocrStatus
+    } else {
+      existing.ocrStatus
+    }
+    val cv = ContentValues().apply {
+      put("display_name", mergedDisplayName)
+      put("ocr_text", mergedOcr)
+      put("pinyin_full", mergedPyFull)
+      put("pinyin_initials", mergedPyInit)
+      put("tags", mergedTags)
+      put("is_favorite", if (mergedFav) 1 else 0)
+      put("use_count", mergedUse)
+      put("last_used_at", mergedLastUsed)
+      put("ocr_status", mergedOcrStatus.value)
+    }
+    writableDatabase.update("memes", cv, "id = ?", arrayOf(existing.id.toString()))
+  }
+
   fun insertMeme(
     fileName: String,
     displayName: String,

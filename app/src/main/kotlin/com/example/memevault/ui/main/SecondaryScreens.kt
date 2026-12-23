@@ -34,10 +34,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -350,6 +352,8 @@ fun SettingsScreen(
   onCheckUpdate: () -> Unit,
   onOpenUpdateDialog: () -> Unit,
   onOpenReleasesPage: () -> Unit,
+  onExportBackup: () -> Unit,
+  onRestoreBackup: () -> Unit,
   onReScanOcr: () -> Unit,
   onOpenChatImport: () -> Unit,
   onOpenGitHubRepos: () -> Unit,
@@ -722,7 +726,89 @@ fun SettingsScreen(
         }
       }
 
-      // Group 4: Version & In-App Updates (GitHub Releases + CDN Fallback + SHA-256 Verification)
+      // Group 4: Full Lossless Backup & Migration (.zip with originals + SQLite metadata)
+      val backupState = state.backupProgress
+      SettingsSection(title = "完整备份与迁移") {
+        SegmentedCardItem(SegmentPosition.FIRST) {
+          val exporting = backupState.isRunning && !backupState.isRestore
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable(enabled = !backupState.isRunning, onClick = onExportBackup)
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text("一键导出完整备份 (.zip)", style = MaterialTheme.typography.bodyLarge)
+              Text(
+                text = if (exporting) {
+                  "正在打包原图与元数据 ${backupState.completed}/${backupState.total}…"
+                } else {
+                  "打包全部 ${state.allMemes.size} 张原图、OCR 文字、分组、收藏与常用排序，换机或迁移正式版零丢失"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+            if (exporting) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.2.dp,
+                color = MaterialTheme.colorScheme.primary
+              )
+            } else {
+              Icon(
+                Icons.Outlined.Backup,
+                contentDescription = "导出完整备份",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(21.dp)
+              )
+            }
+          }
+        }
+
+        SegmentedCardItem(SegmentPosition.LAST) {
+          val restoring = backupState.isRunning && backupState.isRestore
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable(enabled = !backupState.isRunning, onClick = onRestoreBackup)
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text("从备份恢复与合并 (.zip)", style = MaterialTheme.typography.bodyLarge)
+              Text(
+                text = if (restoring) {
+                  if (backupState.total > 0) "正在无损恢复 ${backupState.completed}/${backupState.total}…" else "正在解析备份包…"
+                } else {
+                  "按 SHA-256 防重并无损合并 OCR、分组与收藏，不会覆盖清空现有表情库"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+            if (restoring) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.2.dp,
+                color = MaterialTheme.colorScheme.primary
+              )
+            } else {
+              Icon(
+                Icons.Outlined.Restore,
+                contentDescription = "从备份恢复",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(21.dp)
+              )
+            }
+          }
+        }
+      }
+
+      // Group 5: Version & In-App Updates (GitHub Releases + CDN Fallback + SHA-256 Verification)
       val updateState = state.updateState
       SettingsSection(title = "版本与更新") {
         SegmentedCardItem(SegmentPosition.FIRST) {
@@ -1135,6 +1221,8 @@ fun AppUpdateDialog(
   updateState: AppUpdateState,
   onSelectChannel: (UpdateDownloadChannel) -> Unit,
   onStartDownload: () -> Unit,
+  onConfirmMeteredDownload: () -> Unit,
+  onDismissMeteredPrompt: () -> Unit,
   onRetryWithMirror: () -> Unit,
   onCancelDownload: () -> Unit,
   onInstallNow: () -> Unit,
@@ -1145,6 +1233,7 @@ fun AppUpdateDialog(
   val release = updateState.latestRelease ?: return
   val phase = updateState.phase
   val isBusy = phase == UpdatePhase.DOWNLOADING || phase == UpdatePhase.VERIFYING
+  val abiTag = remember(release.apkName) { AppUpdateEngine.detectAbiFromApkName(release.apkName) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -1183,6 +1272,16 @@ fun AppUpdateDialog(
                 text = AppUpdateEngine.formatBytes(release.apkSizeBytes),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+              )
+            }
+          }
+          if (abiTag == "arm64-v8a") {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+              Text(
+                text = "arm64 精简包",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
               )
             }
@@ -1249,6 +1348,22 @@ fun AppUpdateDialog(
               text = "下载后强制校验官方 SHA-256 哈希，镜像加速也可确保零篡改。",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+        }
+
+        // Metered / cellular network download confirmation banner
+        if (updateState.awaitingMeteredConfirm && !isBusy) {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text(
+              text = "当前正在使用移动数据网络，安装包约 ${AppUpdateEngine.formatBytes(release.apkSizeBytes)}，是否继续使用流量下载？",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onTertiaryContainer,
+              modifier = Modifier.padding(12.dp)
             )
           }
         }
@@ -1398,22 +1513,31 @@ fun AppUpdateDialog(
           }
         }
         else -> {
-          Button(onClick = onStartDownload, shape = CircleShape) {
-            Text("立即更新")
+          if (updateState.awaitingMeteredConfirm) {
+            Button(onClick = onConfirmMeteredDownload, shape = CircleShape) {
+              Text("继续流量下载")
+            }
+          } else {
+            Button(onClick = onStartDownload, shape = CircleShape) {
+              Text("立即更新")
+            }
           }
         }
       }
     },
     dismissButton = {
-      when (phase) {
-        UpdatePhase.DOWNLOADING -> {
+      when {
+        phase == UpdatePhase.DOWNLOADING -> {
           TextButton(onClick = onCancelDownload) { Text("取消下载") }
         }
-        UpdatePhase.VERIFYING -> Unit
-        UpdatePhase.SIGNING_MISMATCH, UpdatePhase.READY_TO_INSTALL, UpdatePhase.NEEDS_INSTALL_PERMISSION -> {
+        phase == UpdatePhase.VERIFYING -> Unit
+        updateState.awaitingMeteredConfirm -> {
+          TextButton(onClick = onDismissMeteredPrompt) { Text("暂不下载") }
+        }
+        phase == UpdatePhase.SIGNING_MISMATCH || phase == UpdatePhase.READY_TO_INSTALL || phase == UpdatePhase.NEEDS_INSTALL_PERMISSION -> {
           TextButton(onClick = onDismiss) { Text("关闭") }
         }
-        UpdatePhase.ERROR -> {
+        phase == UpdatePhase.ERROR -> {
           Row {
             TextButton(onClick = onOpenInBrowser) { Text("浏览器下载") }
             TextButton(onClick = onDismiss) { Text("关闭") }

@@ -161,6 +161,21 @@ class MemePreferences(context: Context) {
     _shareUsage.value = current
   }
 
+  fun mergeShareUsage(incoming: Map<DirectShareTarget, ShareTargetUsage>) {
+    if (incoming.isEmpty()) return
+    val current = _shareUsage.value.toMutableMap()
+    incoming.forEach { (target, stats) ->
+      if (target == DirectShareTarget.SYSTEM_CHOOSER) return@forEach
+      val prev = current[target] ?: ShareTargetUsage()
+      current[target] = ShareTargetUsage(
+        count = maxOf(prev.count, stats.count),
+        lastUsedAt = maxOf(prev.lastUsedAt, stats.lastUsedAt)
+      )
+    }
+    saveShareUsage(current)
+    _shareUsage.value = current
+  }
+
   private fun loadShareUsage(): Map<DirectShareTarget, ShareTargetUsage> {
     val raw = prefs.getString(KEY_SHARE_TARGET_USAGE, null) ?: return emptyMap()
     return runCatching {
