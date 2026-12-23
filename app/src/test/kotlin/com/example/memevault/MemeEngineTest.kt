@@ -147,7 +147,7 @@ class MemeEngineTest {
       sizeBytes = 8L * 1024L * 1024L
     )
     assertEquals(2, under20.size)
-    assertTrue(under20[0].startsWith("https://cdn.jsdelivr.net/gh/AstrBotDevs/astrbot-seio-stickers@main/"))
+    assertTrue(under20[0].contains("jsdelivr.net/gh/AstrBotDevs/astrbot-seio-stickers@main/"))
     assertTrue(under20[1].startsWith("https://raw.githubusercontent.com/AstrBotDevs/astrbot-seio-stickers/main/"))
 
     // 22 MB GIF (20-25 MB): bypasses jsDelivr 20 MB cap directly to Raw
@@ -213,12 +213,37 @@ class MemeEngineTest {
     )
     assertEquals(2, origUrls.size)
 
-    // Thumbnail proxy must use wsrv.nl static 200px WebP first with original fallbacks
-    val thumbUrls = GitHubMemePackSource.buildThumbnailUrls(origUrls, maxEdgePx = 200)
-    assertTrue(thumbUrls[0].startsWith("https://wsrv.nl/?url="))
-    assertTrue(thumbUrls[0].contains("output=webp"))
-    assertTrue(thumbUrls[0].contains("n=1"))
-    assertTrue(thumbUrls.contains(origUrls.last()))
+    // Large / animated GIF: uses wsrv.nl static 200px WebP first with original fallbacks
+    val gifThumbUrls = GitHubMemePackSource.buildThumbnailUrls(
+      candidateOriginalUrls = origUrls,
+      sizeBytes = 400_000L,
+      isAnimated = true,
+      maxEdgePx = 200
+    )
+    assertTrue(gifThumbUrls[0].startsWith("https://wsrv.nl/?url="))
+    assertTrue(gifThumbUrls[0].contains("output=webp"))
+    assertTrue(gifThumbUrls[0].contains("n=1"))
+    assertTrue(gifThumbUrls.contains(origUrls.last()))
+
+    // Small static PNG (<= 250 KB): bypasses wsrv.nl directly to HTTP/2 CDN!
+    val smallStaticThumbUrls = GitHubMemePackSource.buildThumbnailUrls(
+      candidateOriginalUrls = origUrls,
+      sizeBytes = 48_000L,
+      isAnimated = false,
+      maxEdgePx = 200
+    )
+    assertEquals(origUrls, smallStaticThumbUrls)
+
+    // After 2 consecutive wsrv.nl failures, global wsrv circuit breaker trips
+    GitHubMemePackSource.markWsrvFailureForTest()
+    GitHubMemePackSource.markWsrvFailureForTest()
+    assertTrue(GitHubMemePackSource.isWsrvBlocked())
+    assertEquals(origUrls, GitHubMemePackSource.buildThumbnailUrls(origUrls, sizeBytes = 400_000L, isAnimated = true))
+
+    // Plan B thumb bundle URLs prioritize jsDelivr CDN orphan branch before Raw & Release
+    val bundleUrls = GitHubMemePackSource.buildThumbBundleUrls("seio")
+    assertTrue(bundleUrls.first().contains("jsdelivr.net/gh/tkzzzzzz6/MemeVault@plaza-thumbs-cdn/seio-thumbs.zip"))
+    assertTrue(bundleUrls.any { it.contains("releases/download/plaza-thumbs/seio-thumbs.zip") })
 
     // Once a >50 MB repo trips jsDelivr 403 breaker, subsequent URLs bypass jsDelivr immediately
     GitHubMemePackSource.markJsDelivrBlocked("AstrBotDevs", "astrbot-seio-stickers")

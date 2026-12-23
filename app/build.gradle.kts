@@ -124,6 +124,9 @@ dependencies {
   implementation(libs.coil.compose)
   implementation(libs.coil.gif)
 
+  // HTTP/2 multiplexed networking & connection pooling for Meme Plaza
+  implementation(libs.okhttp)
+
   // On-device Offline Chinese OCR & Pinyin indexing
   implementation(libs.mlkit.text.recognition.chinese)
   implementation(libs.pinyin4j)

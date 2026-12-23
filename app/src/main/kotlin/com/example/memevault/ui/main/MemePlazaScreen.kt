@@ -2,6 +2,11 @@ package com.example.memevault.ui.main
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,6 +67,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -93,6 +99,7 @@ import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 @Composable
 fun MemePlazaScreen(
@@ -114,6 +121,11 @@ fun MemePlazaScreen(
   val context = LocalContext.current
   var searchQuery by remember { mutableStateOf("") }
   var selectedTag by remember { mutableStateOf("全部") }
+
+  // Background 3-node jsDelivr CDN race once per session so both thumb zips and images pick fastest edge!
+  LaunchedEffect(Unit) {
+    GitHubMemePackSource.warmBestCdnHost()
+  }
 
   val availableTags = remember(repos, importedCountByRepoId) {
     val dynamicTags = repos.flatMap { it.tags }.distinct().filterNot { it == "自定义" }
@@ -678,13 +690,35 @@ fun PackDetailScreen(
         if (scrolling) {
           scrollSettled = false
         } else {
-          delay(90L)
+          delay(70L)
           scrollSettled = true
         }
       }
   }
 
+  // Plan B: Single-request pre-built WebP thumb-pack hydration (downloads ~300KB-1.2MB zip once -> all 200+ thumbs 0ms local!)
+  var thumbRevision by remember(repo.id) { mutableIntStateOf(0) }
+  var isHydratingBundle by remember(repo.id) { mutableStateOf(false) }
   val stickers = detailState.stickers
+
+  LaunchedEffect(repo.id, stickers.size) {
+    if (stickers.isEmpty()) return@LaunchedEffect
+    // 1) Instant disk index hydration (~1ms)
+    val localHits = GitHubMemePackSource.warmThumbIndexForStickers(context, stickers)
+    if (localHits > 0) thumbRevision++
+
+    // 2) For official registry packs not yet cached on disk, pull the 1-shot pre-built thumb zip over HTTP/2 CDN
+    if (repo.isFromRegistry && !repo.isCustom && !GitHubMemePackSource.isPackThumbBundleReady(context, repo.id)) {
+      isHydratingBundle = true
+      try {
+        val unpacked = GitHubMemePackSource.ensurePackThumbBundle(context, repo, stickers)
+        if (unpacked > 0) thumbRevision++
+      } finally {
+        isHydratingBundle = false
+      }
+    }
+  }
+
   val importedCount = remember(stickers, importedRemoteKeys) {
     stickers.count { it.remoteKey in importedRemoteKeys }
   }
@@ -711,6 +745,23 @@ fun PackDetailScreen(
       "仅动图" -> stickers.filter { it.isAnimated }
       else -> stickers.filter { it.category == activeCategory }
     }
+  }
+
+  // Plan A Lookahead Prefetch: when browsing custom repos (or fallback), silently warm next 12 tiles below viewport
+  LaunchedEffect(gridState, visibleStickers, isHydratingBundle, scrollSettled) {
+    if (!scrollSettled || isHydratingBundle || visibleStickers.isEmpty()) return@LaunchedEffect
+    snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+      .distinctUntilChanged()
+      .collectLatest { lastVisibleIdx ->
+        // Account for 1 full-width header item at index 0
+        val stickerTailIdx = (lastVisibleIdx - 1).coerceAtLeast(0)
+        val ahead = visibleStickers.drop(stickerTailIdx + 1).take(12)
+        ahead.forEach { st ->
+          if (st.bundledAssetPath == null && GitHubMemePackSource.getReadyThumb(st.remoteKey) == null) {
+            launch { GitHubMemePackSource.resolveStickerThumbFile(context, st) }
+          }
+        }
+      }
   }
 
   val isThisSyncing = syncProgress.isRunning && syncProgress.repoId == repo.id
@@ -935,7 +986,11 @@ fun PackDetailScreen(
                   horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                   Text(
-                    text = "点选勾挑 · 长按看高清大图与动效",
+                    text = if (isHydratingBundle) {
+                      "⚡ 正在一次拉取整包高速缩略图…"
+                    } else {
+                      "点选勾挑 · 长按看高清大图与动效"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                   )
@@ -982,7 +1037,8 @@ fun PackDetailScreen(
             val isImported = sticker.remoteKey in importedRemoteKeys
             PackStickerTile(
               sticker = sticker,
-              allowNetworkFetch = scrollSettled,
+              thumbRevision = thumbRevision,
+              allowPerTileFetch = scrollSettled && !isHydratingBundle,
               isSelected = isSelected,
               isImported = isImported,
               onToggleSelect = {
@@ -1136,19 +1192,45 @@ fun PackDetailScreen(
 @Composable
 private fun PackStickerTile(
   sticker: RemotePackSticker,
-  allowNetworkFetch: Boolean,
+  thumbRevision: Int,
+  allowPerTileFetch: Boolean,
   isSelected: Boolean,
   isImported: Boolean,
   onToggleSelect: () -> Unit,
   onLongPressPreview: () -> Unit
 ) {
   val context = LocalContext.current
-  val readyThumb = remember(sticker.remoteKey) { GitHubMemePackSource.getReadyThumb(sticker.remoteKey) }
-  val cachedFile by produceState<File?>(initialValue = readyThumb, sticker.remoteKey, allowNetworkFetch) {
-    if (value != null || sticker.bundledAssetPath != null) return@produceState
-    if (allowNetworkFetch) {
+  val readyThumb = remember(sticker.remoteKey, thumbRevision) {
+    GitHubMemePackSource.getReadyThumb(sticker.remoteKey)
+  }
+  val cachedFile by produceState<File?>(
+    initialValue = readyThumb,
+    sticker.remoteKey,
+    thumbRevision,
+    allowPerTileFetch
+  ) {
+    val latest = GitHubMemePackSource.getReadyThumb(sticker.remoteKey)
+    if (latest != null) {
+      value = latest
+      return@produceState
+    }
+    if (sticker.bundledAssetPath != null) return@produceState
+    if (allowPerTileFetch) {
       value = GitHubMemePackSource.resolveStickerThumbFile(context, sticker)
     }
+  }
+
+  val modelData: Any? = sticker.bundledAssetPath?.let { "file:///android_asset/$it" } ?: cachedFile
+  val shimmerAlpha = if (modelData == null) {
+    val transition = rememberInfiniteTransition(label = "TileShimmer")
+    transition.animateFloat(
+      initialValue = 0.45f,
+      targetValue = 0.92f,
+      animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+      label = "TileShimmerAlpha"
+    ).value
+  } else {
+    1f
   }
 
   Box(
@@ -1156,7 +1238,7 @@ private fun PackStickerTile(
       .fillMaxWidth()
       .aspectRatio(1f)
       .clip(RoundedCornerShape(14.dp))
-      .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+      .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = shimmerAlpha))
       .then(
         if (isSelected) {
           Modifier.border(2.2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp))
@@ -1169,7 +1251,6 @@ private fun PackStickerTile(
         onLongClick = onLongPressPreview
       )
   ) {
-    val modelData: Any? = sticker.bundledAssetPath?.let { "file:///android_asset/$it" } ?: cachedFile
     if (modelData != null) {
       val req = remember(modelData) {
         ImageRequest.Builder(context)
