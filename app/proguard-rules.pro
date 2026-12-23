@@ -2,7 +2,14 @@
 -keep class net.sourceforge.pinyin4j.** { *; }
 -dontwarn net.sourceforge.pinyin4j.**
 
-# Keep ML Kit & Google Play Services reflection hooks safely
+# Keep ML Kit & Google Play Services ComponentRegistrar constructors intact under R8
+-keep class com.google.mlkit.**.*Registrar {
+  public <init>();
+}
+-keep class com.google.firebase.components.ComponentRegistrar
+-keepclassmembers class * implements com.google.firebase.components.ComponentRegistrar {
+  public <init>();
+}
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**
 -dontwarn java.lang.invoke.StringConcatFactory
