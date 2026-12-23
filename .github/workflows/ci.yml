@@ -12,6 +12,75 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  commit-lint:
+    name: Validate Conventional Commits
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate PR title or pushed commits
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          TMP_MSG="$(mktemp)"
+          trap 'rm -f "$TMP_MSG"' EXIT
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "Validating PR title: $PR_TITLE"
+            printf '%s\n' "$PR_TITLE" > "$TMP_MSG"
+            if ! sh .githooks/commit-msg "$TMP_MSG"; then
+              echo "::error::PR title must follow Conventional Commits (e.g. 'feat(registry): add <pack>' or 'fix(ui): ...')."
+              exit 1
+            fi
+            echo "PR title is valid."
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            RANGE="${PUSH_BEFORE}..${PUSH_SHA}"
+          else
+            RANGE="${PUSH_SHA}^..${PUSH_SHA}"
+            if ! git rev-parse --verify "${PUSH_SHA}^" >/dev/null 2>&1; then
+              RANGE="${PUSH_SHA}"
+            fi
+          fi
+
+          COMMITS=$(git rev-list --no-merges "$RANGE")
+          if [ -z "$COMMITS" ]; then
+            echo "No non-merge commits to validate in range $RANGE."
+            exit 0
+          fi
+
+          FAILED=0
+          for SHA in $COMMITS; do
+            AUTHOR=$(git log -1 --format='%an <%ae>' "$SHA")
+            case "$AUTHOR" in
+              *"[bot]"*)
+                echo "Skipping bot commit $SHA ($AUTHOR)"
+                continue
+                ;;
+            esac
+            git log -1 --format='%B' "$SHA" > "$TMP_MSG"
+            SUBJECT=$(git log -1 --format='%s' "$SHA")
+            if sh .githooks/commit-msg "$TMP_MSG"; then
+              echo "OK   $SHA $SUBJECT"
+            else
+              echo "::error::Commit $SHA violates Conventional Commits: $SUBJECT"
+              FAILED=1
+            fi
+          done
+
+          exit "$FAILED"
+
   build-and-test:
     name: Test, Lint & Build Debug APK
     runs-on: ubuntu-latest

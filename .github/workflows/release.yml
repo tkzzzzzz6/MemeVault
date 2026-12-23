@@ -111,28 +111,39 @@ jobs:
         if: always() && steps.keystore.outputs.has_keystore == 'true'
         run: rm -f "${{ steps.keystore.outputs.path }}"
 
+      - name: Generate Release Notes from Conventional Commits
+        id: changelog
+        shell: bash
+        run: |
+          BODY_FILE="${RUNNER_TEMP}/release-body.md"
+          {
+            printf '## MemeVault %s\n\n' "${{ steps.version.outputs.tag }}"
+            printf '本地离线中文 OCR + 拼音首字母检索的 Android 二次元表情包宝库（Material 3 Expressive · 120Hz 高刷优化）。\n\n'
+            printf '### 本次更新内容\n\n'
+            python3 scripts/generate_changelog.py --tag "${{ steps.version.outputs.tag }}" --repo "${{ github.repository }}"
+            cat <<'EOF'
+
+          ### 核心特性一览
+          - **离线中文 OCR & 拼音检索**：内置 ML Kit 中文识别与 Pinyin4j，支持汉字 / 全拼 / 首字母多词检索，零联网零上传。
+          - **一步直发 20+ 聊天软件**：大图页原生图标高频自排序直发（退出当前图片后才重排防误触），支持微信 / QQ / TIM / 企业微信 / 钉钉 / 飞书 / Telegram / Discord / WhatsApp / 小红书 / B站等；支持长按拖入系统小窗及可选「真·单帧 GIF89a」编码。
+          - **表情包广场（社区精选）**：内置 15+ 开源二次元动漫与游戏表情包（1,658+ 张，含大量动图），支持按分类/子情绪挑图、OkHttp HTTP/2 三节点竞速与云端预制 WebP 缩略图包极速加载。
+          - **全渠道表情导入（含 Shizuku 深度缓存）**：支持 Shizuku 授权直扫 QQ / 微信 / Telegram / WhatsApp / Discord 私有缓存，同时支持聊天相册扫描、剪贴板粘贴、SAF 目录（含无后缀与微信 `.dat` 解码）、`.zip` 表情包及系统分享菜单直收。
+          - **相似表情智能去重**：基于 64-bit 感知哈希（pHash）与汉明距离阈值聚类，保留高分辨率原图。
+          EOF
+            printf '\n### 下载与校验\n'
+            printf -- '- 安装包：`MemeVault-%s-release.apk`（Android 9+ / API 28+，支持 Android 16 预测性返回与 120Hz）\n' "${{ steps.version.outputs.tag }}"
+            printf -- '- 校验文件：`MemeVault-%s-release.apk.sha256`\n' "${{ steps.version.outputs.tag }}"
+          } > "$BODY_FILE"
+          echo "body_path=$BODY_FILE" >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: MemeVault ${{ steps.version.outputs.tag }}
           prerelease: ${{ steps.version.outputs.is_prerelease }}
-          generate_release_notes: true
-          body: |
-            ## MemeVault ${{ steps.version.outputs.tag }}
-
-            本地离线中文 OCR + 拼音首字母检索的 Android 二次元表情包宝库（Material 3 Expressive · 120Hz 高刷优化）。
-
-            ### 核心特性
-            - **离线中文 OCR & 拼音检索**：内置 ML Kit 中文识别与 Pinyin4j，支持汉字 / 全拼 / 首字母多词检索，零联网零上传。
-            - **一步直发 20+ 聊天软件**：大图页原生图标高频自排序直发（退出当前图片后才重排防误触），支持微信 / QQ / TIM / 企业微信 / 钉钉 / 飞书 / Telegram / Discord / WhatsApp / 小红书 / B站等；支持长按拖入系统小窗及可选「真·单帧 GIF89a」编码。
-            - **全渠道表情导入（含 Shizuku 深度缓存）**：支持 Shizuku 授权直扫 QQ（`QQ_Favorite` / `chatpic` / `.emotionsm`）、微信（`MicroMsg/*/emoji` / `image2`）、Telegram / WhatsApp / Discord 私有缓存并实时预览缩略图；同时支持聊天相册扫描、剪贴板粘贴、SAF 目录（含无后缀与微信 `.dat` 解码）、`.zip` 表情包及系统分享菜单直收。
-            - **相似表情智能去重**：基于 64-bit 感知哈希（pHash）与汉明距离阈值聚类，保留高分辨率原图。
-            - **GitHub 真实动漫表情仓库**：内置 5 个真实开源动漫 / AI 小人仓库绑定与离线测试包，支持联网拉取与自定义绑定。
-
-            ### 下载与校验
-            - 安装包：`MemeVault-${{ steps.version.outputs.tag }}-release.apk`（Android 9+ / API 28+，支持 Android 16 预测性返回与 120Hz）
-            - 校验文件：`MemeVault-${{ steps.version.outputs.tag }}-release.apk.sha256`
+          generate_release_notes: false
+          body_path: ${{ steps.changelog.outputs.body_path }}
           files: |
             ${{ steps.pkg.outputs.apk_path }}
             ${{ steps.pkg.outputs.sha_path }}

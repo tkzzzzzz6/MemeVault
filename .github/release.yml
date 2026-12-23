@@ -1,0 +1,34 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot
+      - github-actions
+  categories:
+    - title: "✨ 新功能 Features"
+      labels:
+        - feat
+        - enhancement
+    - title: "📦 表情包广场收录 Registry"
+      labels:
+        - registry
+        - plaza
+        - pack-submission
+    - title: "⚡ 性能优化 Performance"
+      labels:
+        - perf
+        - performance
+    - title: "🐛 问题修复 Bug Fixes"
+      labels:
+        - fix
+        - bug
+    - title: "📝 文档与工程化 Docs, CI & Chore"
+      labels:
+        - docs
+        - ci
+        - chore
+        - refactor
+    - title: "🔧 其他改动 Other Changes"
+      labels:
+        - "*"

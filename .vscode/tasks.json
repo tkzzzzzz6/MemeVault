@@ -162,6 +162,25 @@
         "clear": true
       },
       "problemMatcher": []
+    },
+    {
+      "label": "Git: Enable Commit Hooks & Template",
+      "type": "shell",
+      "windows": {
+        "command": "git config core.hooksPath .githooks; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; git config commit.template .gitmessage; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Write-Host 'Enabled MemeVault Git hooks (.githooks) and commit template (.gitmessage).'"
+      },
+      "linux": {
+        "command": "git config core.hooksPath .githooks && git config commit.template .gitmessage && chmod +x .githooks/commit-msg && echo 'Enabled MemeVault Git hooks (.githooks) and commit template (.gitmessage).'"
+      },
+      "osx": {
+        "command": "git config core.hooksPath .githooks && git config commit.template .gitmessage && chmod +x .githooks/commit-msg && echo 'Enabled MemeVault Git hooks (.githooks) and commit template (.gitmessage).'"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
     }
   ]
 }

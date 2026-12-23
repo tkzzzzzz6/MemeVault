@@ -7,7 +7,8 @@
     "github.vscode-github-actions",
     "redhat.vscode-yaml",
     "ms-python.python",
-    "editorconfig.editorconfig"
+    "editorconfig.editorconfig",
+    "vivaxy.vscode-conventional-commits"
   ],
   "unwantedRecommendations": [
     "fwcd.kotlin",

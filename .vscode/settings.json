@@ -49,5 +49,25 @@
   "yaml.schemas": {
     "https://json.schemastore.org/github-workflow.json": ".github/workflows/*.yml",
     "https://json.schemastore.org/github-issue-forms.json": ".github/ISSUE_TEMPLATE/*.yml"
-  }
+  },
+  "conventionalCommits.scopes": [
+    "app",
+    "ui",
+    "plaza",
+    "registry",
+    "import",
+    "share",
+    "ocr",
+    "cache",
+    "gradle",
+    "ci",
+    "scripts",
+    "docs",
+    "vscode",
+    "deps"
+  ],
+  "conventionalCommits.gitmoji": false,
+  "conventionalCommits.promptScopes": true,
+  "conventionalCommits.storeScopesGlobally": false,
+  "conventionalCommits.autoCommit": false
 }

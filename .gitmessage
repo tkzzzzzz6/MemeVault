@@ -1,0 +1,24 @@
+
+# <type>(<scope>): <subject>   (<= 100 chars, no trailing period)
+#
+# Allowed <type>:
+#   feat     - New feature
+#   fix      - Bug fix
+#   perf     - Performance improvement
+#   refactor - Code change that neither fixes a bug nor adds a feature
+#   docs     - Documentation or screenshots only
+#   style    - Formatting / whitespace only (no logic change)
+#   test     - Adding or updating tests
+#   build    - Build system, Gradle, or external dependencies
+#   ci       - GitHub Actions workflows or CI configuration
+#   chore    - Tooling, VS Code configs, scripts, or misc maintenance
+#   revert   - Revert a previous commit
+#
+# Recommended <scope> (optional):
+#   app | ui | plaza | registry | import | share | ocr | cache | gradle | ci | scripts | docs | vscode | deps
+#
+# Examples:
+#   feat(plaza): add one-tap favorite filter in pack detail screen
+#   fix(import): handle empty Shizuku cache directory gracefully
+#   perf(cache): pre-decode 180px WebP thumbnails on IO dispatcher
+#   chore(vscode): configure Conventional Commits scopes and git hooks

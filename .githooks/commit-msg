@@ -1,0 +1,91 @@
+#!/usr/bin/env sh
+# Conventional Commits 1.0.0 validator for MemeVault (zero-dependency POSIX sh)
+# Enable locally via:
+#   git config core.hooksPath .githooks
+#   git config commit.template .gitmessage
+
+set -eu
+
+MSG_FILE="${1:-}"
+if [ -z "$MSG_FILE" ] || [ ! -f "$MSG_FILE" ]; then
+  exit 0
+fi
+
+# Extract first non-comment, non-empty line (strip trailing CR for Windows editors)
+HEADER=$(sed 's/\r$//' "$MSG_FILE" | grep -v '^[[:space:]]*#' | sed '/^[[:space:]]*$/d' | head -n 1 || true)
+
+if [ -z "$HEADER" ]; then
+  echo "" >&2
+  echo "ERROR: Commit message cannot be empty." >&2
+  exit 1
+fi
+
+# Always allow Git system commits and squash/fixup autosquash markers
+case "$HEADER" in
+  Merge\ *|Revert\ \"*|Revert\ \'*|fixup!\ *|squash!\ *|amend!\ *|"Initial commit")
+    exit 0
+    ;;
+esac
+
+print_help() {
+  cat >&2 <<'EOF'
+
+Expected format (Conventional Commits 1.0.0):
+  <type>(<scope>): <subject>
+
+Allowed types:
+  feat | fix | perf | refactor | docs | style | test | build | ci | chore | revert
+
+Recommended scopes (optional, lowercase):
+  app | ui | plaza | registry | import | share | ocr | cache | gradle | ci | scripts | docs | vscode | deps
+
+Rules:
+  - Header length <= 100 characters
+  - Must have a single space after ':'
+  - Subject must not end with '.' or '。'
+
+Examples:
+  feat(plaza): add category search filter
+  fix(ui): prevent top-right settings button clipping
+  perf(cache): decode 180px WebP thumbs off main thread
+  chore(git): add Conventional Commits hook and template
+
+Emergency bypass (not recommended): git commit --no-verify
+EOF
+}
+
+# Validate header syntax: <type>[(<scope>)][!]: <subject>
+PATTERN='^(feat|fix|perf|refactor|docs|style|test|build|ci|chore|revert)(\([a-z0-9][a-z0-9._/-]*\))?!?: [^[:space:]].*$'
+if ! printf '%s\n' "$HEADER" | grep -Eq "$PATTERN"; then
+  echo "" >&2
+  echo "ERROR: Invalid commit message header:" >&2
+  echo "  $HEADER" >&2
+  print_help
+  exit 1
+fi
+
+# Disallow trailing ASCII or CJK period
+case "$HEADER" in
+  *.|*。)
+    echo "" >&2
+    echo "ERROR: Commit subject must not end with a period ('.' or '。'):" >&2
+    echo "  $HEADER" >&2
+    print_help
+    exit 1
+    ;;
+esac
+
+# Validate header character length <= 100 (UTF-8 aware via wc -m)
+CHAR_LEN=$(LC_ALL=C.UTF-8 printf '%s' "$HEADER" | wc -m | tr -d '[:space:]')
+if [ -z "$CHAR_LEN" ] || [ "$CHAR_LEN" -eq 0 ]; then
+  CHAR_LEN=$(printf '%s' "$HEADER" | wc -c | tr -d '[:space:]')
+fi
+if [ "$CHAR_LEN" -gt 100 ]; then
+  echo "" >&2
+  echo "ERROR: Commit header is too long ($CHAR_LEN > 100 chars):" >&2
+  echo "  $HEADER" >&2
+  print_help
+  exit 1
+fi
+
+exit 0
