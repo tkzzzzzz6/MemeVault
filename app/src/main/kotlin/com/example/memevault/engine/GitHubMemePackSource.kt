@@ -10,7 +10,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -18,12 +23,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Loads real anime & AI-chibi stickers from:
- * 1) Bundled offline test packs (assets/github_memes/manifest.json)
- * 2) MemeVault's AstrBot-style remote cloud registry (registry/packs.json via jsDelivr -> GitHub Raw)
- * 3) Full-pack browsing & selective import via 3-tier waterfall:
- *    jsDelivr flat tree API (0.5s, 0 rate limit) -> GitHub recursive Git Tree API (1 call) -> Contents API
- *    with tiered 25 MB image cap (<= 20 MB jsDelivr -> Raw; 20-25 MB direct Raw).
+ * High-speed sticker pack engine for MemeVault Plaza:
+ * 1) Real-time cloud registry fetch (`raw.githubusercontent.com` 4.5s -> `jsDelivr` fallback)
+ * 2) 3-tier full-pack listing (`data.jsdelivr.com` flat tree -> GitHub recursive tree -> Contents)
+ * 3) Separate caches:
+ *    - `cacheDir/plaza_thumbs/`   : ~5-15 KB 200px static WebP thumbnails via `wsrv.nl` (with raw fallback)
+ *    - `cacheDir/plaza_originals/`: full-resolution / animated originals for zoom preview & vault import
+ * 4) True cancellation-aware HTTP sockets + 8-permit thumbnail pool + per-repo jsDelivr 403 circuit breaker.
  */
 object GitHubMemePackSource {
   const val ASSET_DIR = "github_memes"
@@ -48,8 +54,15 @@ object GitHubMemePackSource {
   private val SKIPPED_FILENAMES = setOf("preview.png", "preview.jpg", "hero.jpg", "cover.png", "teasing-preview.jpg")
   private val SKIPPED_DIRS = setOf("tools", "scripts", "docs", "previews")
 
-  /** Limits concurrent thumbnail downloads in Pack Detail grid so 120Hz scrolling stays silky. */
-  private val previewSemaphore = Semaphore(permits = 4)
+  /** 8 concurrent permits for lightweight ~8 KB WebP thumbnails; 3 for full originals. */
+  private val thumbSemaphore = Semaphore(permits = 8)
+  private val originalSemaphore = Semaphore(permits = 3)
+
+  /** In-memory index of ready thumbnail files so Compose never runs File.exists() on the Main thread. */
+  private val readyThumbIndex = ConcurrentHashMap<String, File>()
+
+  /** Per-repo circuit breaker: repos that return jsDelivr HTTP 403 (>50 MB repo cap) bypass jsDelivr. */
+  private val jsDelivrBlockedRepos = ConcurrentHashMap.newKeySet<String>()
 
   data class GitHubStickerPayload(
     val suggestedName: String,
@@ -88,6 +101,20 @@ object GitHubMemePackSource {
     val repoPathHint: String
   )
 
+  fun markJsDelivrBlocked(owner: String, repo: String) {
+    jsDelivrBlockedRepos.add("${owner.trim().lowercase()}/${repo.trim().lowercase()}")
+  }
+
+  fun isJsDelivrBlocked(owner: String, repo: String): Boolean =
+    "${owner.trim().lowercase()}/${repo.trim().lowercase()}" in jsDelivrBlockedRepos
+
+  fun resetCircuitBreakerForTest() {
+    jsDelivrBlockedRepos.clear()
+  }
+
+  /** Non-blocking O(1) lookup safe to call inside Compose during 120Hz scrolling. */
+  fun getReadyThumb(remoteKey: String): File? = readyThumbIndex[remoteKey]
+
   fun loadBundledMetaMaps(context: Context): BundledMetaMaps {
     val root = readManifestJson(context) ?: return BundledMetaMaps(emptyMap(), emptyMap())
     val itemsArr = root.optJSONArray("items") ?: JSONArray()
@@ -118,7 +145,6 @@ object GitHubMemePackSource {
         val asset = obj.optString("asset")
         if (asset.isBlank()) continue
         val rawUrl = obj.optString("url")
-        // Extract repo-relative path from raw.githubusercontent.com/<owner>/<repo>/<ref>/<repoPath>
         val repoPathHint = extractRepoPathFromRawUrl(rawUrl)
         add(
           BundledAssetEntry(
@@ -179,10 +205,6 @@ object GitHubMemePackSource {
     }
   }
 
-  /**
-   * Parses MemeVault's AstrBot-style cloud registry JSON (registry/packs.json).
-   * Enforces safeForWork == true as client-side defense-in-depth and merges local bundled counts/previews.
-   */
   fun parseRegistryJson(
     rawJson: String,
     bundledCounts: Map<String, Int> = emptyMap(),
@@ -251,18 +273,19 @@ object GitHubMemePackSource {
   }
 
   /**
-   * Fetches registry/packs.json from jsDelivr CDN first, automatically falling back to raw.githubusercontent.com.
+   * Fetches the tiny (~7 KB) registry/packs.json from GitHub Raw FIRST (fast 4.5s timeout for instant updates
+   * without jsDelivr's 12h @main branch cache lag), automatically falling back to jsDelivr CDN when Raw is unreachable.
    */
   @Throws(IOException::class)
   fun fetchRemoteRegistry(): RegistryFetchResult {
     val sources = listOf(
-      REGISTRY_JSDELIVR_URL to "云端广场 · jsDelivr",
-      REGISTRY_RAW_URL to "云端广场 · GitHub"
+      Triple(REGISTRY_RAW_URL, "云端广场 · GitHub", 4_500),
+      Triple(REGISTRY_JSDELIVR_URL, "云端广场 · jsDelivr", 8_000)
     )
     var lastError: IOException? = null
-    for ((url, label) in sources) {
+    for ((url, label, timeoutMs) in sources) {
       try {
-        val bytes = downloadBytes(url, maxBytes = 2L * 1024L * 1024L)
+        val bytes = downloadBytes(url, maxBytes = 2L * 1024L * 1024L, connectTimeoutMs = timeoutMs, readTimeoutMs = 8_000)
         val text = bytes.toString(Charsets.UTF_8)
         if (parseRegistryJson(text).isNotEmpty()) {
           return RegistryFetchResult(rawJson = text, sourceLabel = label)
@@ -275,13 +298,6 @@ object GitHubMemePackSource {
     throw lastError ?: IOException("无法连接云端广场索引")
   }
 
-  /**
-   * Lists ALL stickers inside [repo] for the Pack Detail visual browser & full-pack import using:
-   * 1) jsDelivr flat-tree API (1 request, ~0.5s, 0 GitHub rate limit)
-   * 2) GitHub recursive Git Tree API (1 request, supports large repos like 290-GIF seio)
-   * 3) GitHub Contents API (fallback)
-   * 4) Bundled offline assets (if network is unavailable and repo has bundled items)
-   */
   @Throws(IOException::class)
   fun listAllPackStickers(context: Context, repo: BoundGitHubRepo): Pair<List<RemotePackSticker>, String> {
     val bundledEntries = loadBundledEntriesForRepo(context, repo.id)
@@ -304,20 +320,26 @@ object GitHubMemePackSource {
 
     var lastErr: IOException? = null
 
-    // Tier 1: jsDelivr flat file-tree API (fast CDN, zero GitHub API quota)
-    try {
-      val encBranch = URLEncoder.encode(repo.branch.ifBlank { "main" }, "UTF-8").replace("+", "%20")
-      val url = "https://data.jsdelivr.com/v1/packages/gh/${repo.owner}/${repo.repo}@$encBranch?structure=flat"
-      val raw = downloadBytes(url, maxBytes = 8L * 1024L * 1024L).toString(Charsets.UTF_8)
-      val parsed = parseJsDelivrFlatFilesJson(raw, repo)
-      if (parsed.isNotEmpty()) {
-        return attachBundledMeta(parsed) to "jsDelivr 极速索引"
+    // Tier 1: jsDelivr flat file-tree API (skipped immediately if this repo previously tripped 403 breaker)
+    if (!isJsDelivrBlocked(repo.owner, repo.repo)) {
+      try {
+        val encBranch = URLEncoder.encode(repo.branch.ifBlank { "main" }, "UTF-8").replace("+", "%20")
+        val url = "https://data.jsdelivr.com/v1/packages/gh/${repo.owner}/${repo.repo}@$encBranch?structure=flat"
+        val raw = downloadBytes(url, maxBytes = 8L * 1024L * 1024L, connectTimeoutMs = 6_000, readTimeoutMs = 10_000)
+          .toString(Charsets.UTF_8)
+        val parsed = parseJsDelivrFlatFilesJson(raw, repo)
+        if (parsed.isNotEmpty()) {
+          return attachBundledMeta(parsed) to "jsDelivr 极速索引"
+        }
+      } catch (e: IOException) {
+        if (e.message?.contains("403") == true) {
+          markJsDelivrBlocked(repo.owner, repo.repo)
+        }
+        lastErr = e
       }
-    } catch (e: IOException) {
-      lastErr = e
     }
 
-    // Tier 2: GitHub recursive Git Tree API (1 single call; works for large repos > 50 MB)
+    // Tier 2: GitHub recursive Git Tree API (1 single request; works for large >50 MB repos like 290-GIF seio)
     try {
       val parsed = fetchViaGitHubTreeApi(repo)
       if (parsed.isNotEmpty()) {
@@ -373,7 +395,6 @@ object GitHubMemePackSource {
     throw lastErr ?: IOException("该仓库目录下暂未找到 PNG / GIF / WebP 表情图片")
   }
 
-  /** Pure unit-testable parser for jsDelivr `?structure=flat` response. */
   fun parseJsDelivrFlatFilesJson(rawJson: String, repo: BoundGitHubRepo): List<RemotePackSticker> {
     val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
     val files = root.optJSONArray("files") ?: return emptyList()
@@ -388,7 +409,6 @@ object GitHubMemePackSource {
     )
   }
 
-  /** Pure unit-testable parser for GitHub `/git/trees/{branch}?recursive=1` response. */
   fun parseGitHubTreeJson(rawJson: String, repo: BoundGitHubRepo): List<RemotePackSticker> {
     val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
     val tree = root.optJSONArray("tree") ?: return emptyList()
@@ -417,7 +437,6 @@ object GitHubMemePackSource {
       val relPath = if (subPrefix.isNotEmpty()) fullPath.removePrefix(subPrefix) else fullPath
       val segments = relPath.split('/').filter { it.isNotBlank() }
       if (segments.isEmpty()) continue
-      // Skip hidden files, helper folders (docs/tools/scripts/previews), and overly deep paths
       if (segments.any { it.startsWith(".") }) continue
       if (segments.size > 1 && segments.dropLast(1).any { it.lowercase() in SKIPPED_DIRS }) continue
       if (segments.size > 3) continue
@@ -457,8 +476,8 @@ object GitHubMemePackSource {
     val apiUrl = "https://api.github.com/repos/${repo.owner}/${repo.repo}/git/trees/$encBranch?recursive=1"
     val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
       requestMethod = "GET"
-      connectTimeout = 12_000
-      readTimeout = 20_000
+      connectTimeout = 10_000
+      readTimeout = 15_000
       setRequestProperty("Accept", "application/vnd.github+json")
       setRequestProperty("User-Agent", "MemeVault-Android/1.0")
     }
@@ -492,9 +511,9 @@ object GitHubMemePackSource {
   }
 
   /**
-   * Builds prioritized download URLs honoring jsDelivr's 20 MB single-file ceiling:
-   * - sizeBytes <= 20 MB (or unknown preview): jsDelivr CDN first, then raw.githubusercontent.com
-   * - 20 MB < sizeBytes <= 25 MB: bypasses jsDelivr and goes directly to raw.githubusercontent.com
+   * Builds prioritized original-file download URLs honoring:
+   * 1) Per-repo jsDelivr 403 circuit breaker (skips jsDelivr for >50 MB repos like seio)
+   * 2) jsDelivr's 20 MB single-file ceiling (20-25 MB files bypass jsDelivr directly to Raw)
    */
   fun buildCandidateDownloadUrls(
     owner: String,
@@ -512,18 +531,28 @@ object GitHubMemePackSource {
 
     if (encodedPath.isEmpty()) return listOf(rawUrl)
 
-    val jsDelivrUrl = "https://cdn.jsdelivr.net/gh/$owner/$repo@$encodedBranch/$encodedPath"
-    return if (sizeBytes > JSDELIVR_MAX_IMAGE_BYTES) {
-      listOf(rawUrl)
-    } else {
-      listOf(jsDelivrUrl, rawUrl).distinct()
+    if (sizeBytes > JSDELIVR_MAX_IMAGE_BYTES || isJsDelivrBlocked(owner, repo)) {
+      return listOf(rawUrl)
     }
+    val jsDelivrUrl = "https://cdn.jsdelivr.net/gh/$owner/$repo@$encodedBranch/$encodedPath"
+    return listOf(jsDelivrUrl, rawUrl).distinct()
   }
 
   /**
-   * Loads pre-downloaded real stickers from assets/github_memes/ (no synthetic/generated images).
-   * Pass [repoId] to import a single bound repository, or null to import all bundled packs.
+   * Builds ultra-lightweight (~5-15 KB) 200x200 static WebP thumbnail URLs via Cloudflare-backed `wsrv.nl`
+   * so browsing a 290-GIF pack loads in ~0.5s instead of downloading 60+ MB of full GIFs,
+   * automatically falling back to direct candidate URLs if the edge resizer is unreachable.
    */
+  fun buildThumbnailUrls(candidateOriginalUrls: List<String>, maxEdgePx: Int = 200): List<String> {
+    if (candidateOriginalUrls.isEmpty()) return emptyList()
+    // Prefer raw.githubusercontent.com as wsrv.nl upstream so repos >50 MB (jsDelivr 403) still resize cleanly
+    val upstream = candidateOriginalUrls.firstOrNull { it.startsWith("https://raw.githubusercontent.com/") }
+      ?: candidateOriginalUrls.first()
+    val encodedUpstream = URLEncoder.encode(upstream, "UTF-8")
+    val wsrvUrl = "https://wsrv.nl/?url=$encodedUpstream&w=$maxEdgePx&h=$maxEdgePx&fit=inside&output=webp&q=75&n=1"
+    return (listOf(wsrvUrl) + candidateOriginalUrls).distinct()
+  }
+
   fun loadBundledPack(context: Context, repoId: String? = null): List<GitHubStickerPayload> {
     val root = readManifestJson(context) ?: return emptyList()
     val reposById = loadBundledRepos(context).associateBy { it.id }
@@ -685,48 +714,83 @@ object GitHubMemePackSource {
     )
   }
 
-  private fun previewCacheFile(context: Context, keySeed: String, ext: String): File {
+  private fun thumbCacheFile(context: Context, keySeed: String): File {
     val cacheKey = sha256Short(keySeed)
-    val cacheDir = File(context.cacheDir, "plaza_previews").apply { mkdirs() }
+    val cacheDir = File(context.applicationContext.cacheDir, "plaza_thumbs").apply { mkdirs() }
+    return File(cacheDir, "$cacheKey.webp")
+  }
+
+  private fun originalCacheFile(context: Context, keySeed: String, ext: String): File {
+    val cacheKey = sha256Short(keySeed)
+    val cacheDir = File(context.applicationContext.cacheDir, "plaza_originals").apply { mkdirs() }
     return File(cacheDir, "$cacheKey.$ext")
   }
 
   /**
-   * Resolves a remote plaza card preview thumbnail into a disk-cached file using jsDelivr -> Raw fallback.
+   * Resolves a lightweight 200px static WebP card preview for MemePlazaScreen (wsrv.nl -> fallback).
    */
   suspend fun resolvePreviewFile(context: Context, repo: BoundGitHubRepo, relativePreviewPath: String): File? {
     val cleanRel = relativePreviewPath.trim().trimStart('/')
     if (cleanRel.isEmpty()) return null
     val fullPath = if (repo.subpath.isBlank()) cleanRel else "${repo.subpath.trim('/')}/$cleanRel"
-    val ext = cleanRel.substringAfterLast('.', "png").lowercase().takeIf { it in IMAGE_EXTENSIONS } ?: "png"
-    val targetFile = previewCacheFile(context, canonicalRemoteKey(repo.owner, repo.repo, fullPath), ext)
-    if (targetFile.isFile && targetFile.length() > 0L) return targetFile
+    val remoteKey = canonicalRemoteKey(repo.owner, repo.repo, fullPath)
+    readyThumbIndex[remoteKey]?.let { return it }
 
-    val candidates = buildCandidateDownloadUrls(
-      owner = repo.owner,
-      repo = repo.repo,
-      branch = repo.branch,
-      repoPath = fullPath,
-      sizeBytes = 0L
-    )
-    return downloadAndCachePreview(targetFile, candidates)
+    val targetFile = thumbCacheFile(context, remoteKey)
+    if (targetFile.isFile && targetFile.length() > 0L) {
+      readyThumbIndex[remoteKey] = targetFile
+      return targetFile
+    }
+    val origCandidates = buildCandidateDownloadUrls(repo.owner, repo.repo, repo.branch, fullPath, 0L)
+    val thumbUrls = buildThumbnailUrls(origCandidates, maxEdgePx = 200)
+    val result = downloadAndCacheThumbCancellable(targetFile, thumbUrls)
+    if (result != null) readyThumbIndex[remoteKey] = result
+    return result
   }
 
   /**
-   * Throttled disk-cached preview fetcher for Pack Detail grid tiles (4 concurrent permits).
-   * Cached files are also directly reused on import to eliminate double-downloading!
+   * Cancellation-aware, 8-permit lightweight WebP thumbnail resolver for PackDetailScreen 4-column grid.
+   * Immediately disconnects the HTTP socket when a tile scrolls off-screen (zero head-of-line blocking!).
    */
-  suspend fun resolveStickerPreviewFile(context: Context, sticker: RemotePackSticker): File? {
-    val targetFile = previewCacheFile(context, sticker.remoteKey, sticker.cacheExt)
-    if (targetFile.isFile && targetFile.length() > 0L) return targetFile
-    return downloadAndCachePreview(targetFile, sticker.candidateUrls)
+  suspend fun resolveStickerThumbFile(context: Context, sticker: RemotePackSticker): File? {
+    readyThumbIndex[sticker.remoteKey]?.let { return it }
+    val targetFile = thumbCacheFile(context, sticker.remoteKey)
+    if (targetFile.isFile && targetFile.length() > 0L) {
+      readyThumbIndex[sticker.remoteKey] = targetFile
+      return targetFile
+    }
+    // Re-filter original candidates through live circuit breaker in case jsDelivr 403 was learned mid-session
+    val liveCandidates = filterCandidatesThroughBreaker(sticker.candidateUrls)
+    val thumbUrls = buildThumbnailUrls(liveCandidates, maxEdgePx = 200)
+    val result = downloadAndCacheThumbCancellable(targetFile, thumbUrls)
+    if (result != null) readyThumbIndex[sticker.remoteKey] = result
+    return result
   }
 
   /**
-   * Instant-reuse byte reader for importing a selected sticker:
+   * Resolves the full-resolution / animated original file (used ONLY when long-pressing for full animated preview).
+   */
+  suspend fun resolveStickerOriginalFile(context: Context, sticker: RemotePackSticker): File? {
+    val targetFile = originalCacheFile(context, sticker.remoteKey, sticker.cacheExt)
+    if (targetFile.isFile && targetFile.length() > 0L) return targetFile
+    val liveCandidates = filterCandidatesThroughBreaker(sticker.candidateUrls)
+    return originalSemaphore.withPermit {
+      withContext(Dispatchers.IO) {
+        if (targetFile.isFile && targetFile.length() > 0L) return@withContext targetFile
+        val bytes = runCatching {
+          downloadFromCandidatesCancellable(liveCandidates, maxBytes = MAX_ONLINE_IMAGE_BYTES)
+        }.getOrNull() ?: return@withContext null
+        if (bytes.isEmpty()) return@withContext null
+        runCatching { writeAtomic(targetFile, bytes) }.getOrNull()
+      }
+    }
+  }
+
+  /**
+   * Full-quality byte reader for importing selected stickers into the vault (NEVER imports resized thumbs!):
    * 1) Pre-bundled asset (0ms offline)
-   * 2) Already previewed disk cache (0ms zero re-download!)
-   * 3) Download via jsDelivr -> Raw fallback (caching for future views)
+   * 2) Already-downloaded full original in `plaza_originals/` (0ms)
+   * 3) Download original via breaker-aware jsDelivr -> Raw fallback
    */
   fun readCachedOrDownloadSticker(context: Context, sticker: RemotePackSticker): ByteArray? {
     if (!sticker.bundledAssetPath.isNullOrBlank()) {
@@ -736,14 +800,15 @@ object GitHubMemePackSource {
       if (bundled != null && bundled.isNotEmpty()) return bundled
     }
 
-    val cached = previewCacheFile(context, sticker.remoteKey, sticker.cacheExt)
+    val cached = originalCacheFile(context, sticker.remoteKey, sticker.cacheExt)
     if (cached.isFile && cached.length() > 0L) {
       val bytes = runCatching { cached.readBytes() }.getOrNull()
       if (bytes != null && bytes.isNotEmpty()) return bytes
     }
 
+    val liveCandidates = filterCandidatesThroughBreaker(sticker.candidateUrls)
     val downloaded = runCatching {
-      downloadFromCandidates(sticker.candidateUrls, maxBytes = MAX_ONLINE_IMAGE_BYTES)
+      downloadFromCandidates(liveCandidates, maxBytes = MAX_ONLINE_IMAGE_BYTES)
     }.getOrNull() ?: return null
     if (downloaded.isEmpty()) return null
 
@@ -751,17 +816,112 @@ object GitHubMemePackSource {
     return downloaded
   }
 
-  private suspend fun downloadAndCachePreview(targetFile: File, candidates: List<String>): File? =
-    previewSemaphore.withPermit {
+  private fun filterCandidatesThroughBreaker(urls: List<String>): List<String> {
+    if (urls.size <= 1) return urls
+    val filtered = urls.filterNot { url ->
+      val slug = extractJsDelivrRepoSlug(url)
+      slug != null && slug in jsDelivrBlockedRepos
+    }
+    return filtered.ifEmpty { urls }
+  }
+
+  private fun extractJsDelivrRepoSlug(url: String): String? {
+    val prefix = "https://cdn.jsdelivr.net/gh/"
+    if (!url.startsWith(prefix)) return null
+    val rest = url.removePrefix(prefix)
+    val parts = rest.split('/')
+    if (parts.size < 2) return null
+    val owner = parts[0].lowercase()
+    val repo = parts[1].substringBefore('@').lowercase()
+    return "$owner/$repo"
+  }
+
+  private suspend fun downloadAndCacheThumbCancellable(targetFile: File, urls: List<String>): File? =
+    thumbSemaphore.withPermit {
       withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
         if (targetFile.isFile && targetFile.length() > 0L) return@withContext targetFile
-        val bytes = runCatching {
-          downloadFromCandidates(candidates, maxBytes = MAX_ONLINE_IMAGE_BYTES)
-        }.getOrNull() ?: return@withContext null
+        val bytes = try {
+          downloadFromCandidatesCancellable(urls, maxBytes = MAX_ONLINE_IMAGE_BYTES)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          null
+        } ?: return@withContext null
         if (bytes.isEmpty()) return@withContext null
         runCatching { writeAtomic(targetFile, bytes) }.getOrNull()
       }
     }
+
+  private suspend fun downloadFromCandidatesCancellable(
+    urls: List<String>,
+    maxBytes: Long = MAX_ONLINE_IMAGE_BYTES
+  ): ByteArray {
+    var lastError: IOException? = null
+    for (url in urls.distinct()) {
+      currentCoroutineContext().ensureActive()
+      val slug = extractJsDelivrRepoSlug(url)
+      if (slug != null && slug in jsDelivrBlockedRepos) continue
+      try {
+        return downloadBytesCancellable(url, maxBytes = maxBytes)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: IOException) {
+        if (slug != null && e.message?.contains("403") == true) {
+          jsDelivrBlockedRepos.add(slug)
+        }
+        lastError = e
+      }
+    }
+    throw lastError ?: IOException("下载地址为空")
+  }
+
+  private suspend fun downloadBytesCancellable(
+    urlString: String,
+    maxBytes: Long = MAX_ONLINE_IMAGE_BYTES
+  ): ByteArray {
+    val isProxy = urlString.startsWith("https://wsrv.nl/")
+    val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+      requestMethod = "GET"
+      connectTimeout = if (isProxy) 6_000 else 9_000
+      readTimeout = if (isProxy) 10_000 else 20_000
+      setRequestProperty("User-Agent", "MemeVault-Android/1.0")
+      instanceFollowRedirects = true
+    }
+    val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+      if (cause != null) runCatching { conn.disconnect() }
+    }
+    return try {
+      currentCoroutineContext().ensureActive()
+      val code = conn.responseCode
+      if (code !in 200..299) {
+        throw IOException("HTTP $code")
+      }
+      val declaredLen = conn.contentLengthLong
+      if (declaredLen > maxBytes) {
+        throw IOException("文件超过 ${maxBytes / (1024 * 1024)} MB 上限")
+      }
+      conn.inputStream.use { input ->
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+          currentCoroutineContext().ensureActive()
+          val read = input.read(buf)
+          if (read <= 0) break
+          total += read
+          if (total > maxBytes) {
+            throw IOException("文件超过 ${maxBytes / (1024 * 1024)} MB 上限")
+          }
+          out.write(buf, 0, read)
+        }
+        out.toByteArray()
+      }
+    } finally {
+      cancelHandle?.dispose()
+      runCatching { conn.disconnect() }
+    }
+  }
 
   private fun writeAtomic(targetFile: File, bytes: ByteArray): File {
     val tmpFile = File(targetFile.parentFile, "${targetFile.name}.${System.nanoTime()}.tmp")
@@ -778,9 +938,14 @@ object GitHubMemePackSource {
   fun downloadFromCandidates(urls: List<String>, maxBytes: Long = MAX_ONLINE_IMAGE_BYTES): ByteArray {
     var lastError: IOException? = null
     for (url in urls.distinct()) {
+      val slug = extractJsDelivrRepoSlug(url)
+      if (slug != null && slug in jsDelivrBlockedRepos) continue
       try {
         return downloadBytes(url, maxBytes = maxBytes)
       } catch (e: IOException) {
+        if (slug != null && e.message?.contains("403") == true) {
+          jsDelivrBlockedRepos.add(slug)
+        }
         lastError = e
       }
     }
@@ -788,11 +953,16 @@ object GitHubMemePackSource {
   }
 
   @Throws(IOException::class)
-  fun downloadBytes(urlString: String, maxBytes: Long = MAX_ONLINE_IMAGE_BYTES): ByteArray {
+  fun downloadBytes(
+    urlString: String,
+    maxBytes: Long = MAX_ONLINE_IMAGE_BYTES,
+    connectTimeoutMs: Int = 10_000,
+    readTimeoutMs: Int = 25_000
+  ): ByteArray {
     val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
       requestMethod = "GET"
-      connectTimeout = 10_000
-      readTimeout = 25_000
+      connectTimeout = connectTimeoutMs
+      readTimeout = readTimeoutMs
       setRequestProperty("User-Agent", "MemeVault-Android/1.0")
       instanceFollowRedirects = true
     }
@@ -839,7 +1009,7 @@ object GitHubMemePackSource {
 
     val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
       requestMethod = "GET"
-      connectTimeout = 12_000
+      connectTimeout = 10_000
       readTimeout = 15_000
       setRequestProperty("Accept", "application/vnd.github+json")
       setRequestProperty("User-Agent", "MemeVault-Android/1.0")

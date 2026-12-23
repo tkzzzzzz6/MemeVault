@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.memevault.engine.ChatAppMediaImporter
 import com.example.memevault.engine.GitHubMemePackSource
+import com.example.memevault.engine.LocalThumbCache
 import com.example.memevault.engine.MemeSender
 import com.example.memevault.engine.OfflineOcrEngine
 import com.example.memevault.engine.PerceptualHash
@@ -107,10 +108,20 @@ class MemeRepository(private val appContext: Context) {
   init {
     scope.launch {
       reloadAll()
-      schedulePendingOcr()
+      val currentMemes = _memes.value
+      LocalThumbCache.warmIndexFromDisk(appContext, currentMemes.map { it.sha256 })
       // Pre-warm installed chat app icons off the Main thread so Viewer opens in 0ms
       val targets = MemeSender.detectInstalledTargets(appContext)
       MemeSender.prewarmAppIcons(appContext, targets)
+      // Gently generate missing 256px WebP static thumbnails in background so 500+ memes scroll at 120Hz
+      launch {
+        for (m in currentMemes) {
+          if (LocalThumbCache.getReadyThumb(m.sha256) == null) {
+            LocalThumbCache.ensureThumb(appContext, m.sha256, fileFor(m))
+          }
+        }
+      }
+      schedulePendingOcr()
     }
   }
 
@@ -604,6 +615,8 @@ class MemeRepository(private val appContext: Context) {
         width = bitmap.width
         height = bitmap.height
       }
+      // Write ultra-light 256px WebP gallery thumbnail while bitmap is already decoded (0 extra decode!)
+      LocalThumbCache.writeFromBitmap(appContext, sha256, bitmap)
       val h = PerceptualHash.computeFromBitmap(bitmap)
       bitmap.recycle()
       h
@@ -719,8 +732,11 @@ class MemeRepository(private val appContext: Context) {
   }
 
   suspend fun deleteMemes(memeIds: Collection<Long>) = withContext(Dispatchers.IO) {
+    val idSet = memeIds.toSet()
+    val deletedShas = _memes.value.filter { it.id in idSet }.map { it.sha256 }
     val files = db.deleteMemes(memeIds)
     files.forEach { name -> runCatching { File(memesDir, name).delete() } }
+    deletedShas.forEach { sha -> LocalThumbCache.deleteThumb(appContext, sha) }
     reloadAll()
   }
 

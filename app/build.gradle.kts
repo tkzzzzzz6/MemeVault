@@ -22,7 +22,9 @@ val releaseKeystoreFile = signingProp("KEYSTORE_FILE", "storeFile")?.let { path 
 val releaseStorePassword = signingProp("KEYSTORE_PASSWORD", "storePassword")
 val releaseKeyAlias = signingProp("KEY_ALIAS", "keyAlias")
 val releaseKeyPassword = signingProp("KEY_PASSWORD", "keyPassword")
-val hasReleaseSigning = releaseKeystoreFile != null &&
+val forceDebugSigning = (findProperty("useDebugSigning") as? String)?.equals("true", ignoreCase = true) == true
+val hasReleaseSigning = !forceDebugSigning &&
+  releaseKeystoreFile != null &&
   !releaseStorePassword.isNullOrBlank() &&
   !releaseKeyAlias.isNullOrBlank() &&
   !releaseKeyPassword.isNullOrBlank()

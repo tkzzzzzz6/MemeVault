@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,11 +60,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,8 +90,9 @@ import com.example.memevault.data.RemotePackSticker
 import com.example.memevault.data.RepoSyncProgress
 import com.example.memevault.engine.GitHubMemePackSource
 import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 fun MemePlazaScreen(
@@ -659,9 +663,26 @@ fun PackDetailScreen(
 ) {
   val context = LocalContext.current
   val haptics = LocalHapticFeedback.current
+  val gridState = rememberLazyGridState()
   var selectedKeys by remember(repo.id) { mutableStateOf(emptySet<String>()) }
   var activeCategory by remember(repo.id) { mutableStateOf("全部") }
   var previewSticker by remember { mutableStateOf<RemotePackSticker?>(null) }
+
+  // Avoid firing remote thumbnail downloads for skipped items during a fast fling;
+  // already-cached thumbnails still display instantaneously while scrolling!
+  var scrollSettled by remember { mutableStateOf(true) }
+  LaunchedEffect(gridState) {
+    snapshotFlow { gridState.isScrollInProgress }
+      .distinctUntilChanged()
+      .collectLatest { scrolling ->
+        if (scrolling) {
+          scrollSettled = false
+        } else {
+          delay(90L)
+          scrollSettled = true
+        }
+      }
+  }
 
   val stickers = detailState.stickers
   val importedCount = remember(stickers, importedRemoteKeys) {
@@ -871,6 +892,7 @@ fun PackDetailScreen(
 
       else -> {
         LazyVerticalGrid(
+          state = gridState,
           columns = GridCells.Fixed(4),
           modifier = Modifier
             .weight(1f)
@@ -960,6 +982,7 @@ fun PackDetailScreen(
             val isImported = sticker.remoteKey in importedRemoteKeys
             PackStickerTile(
               sticker = sticker,
+              allowNetworkFetch = scrollSettled,
               isSelected = isSelected,
               isImported = isImported,
               onToggleSelect = {
@@ -1113,15 +1136,18 @@ fun PackDetailScreen(
 @Composable
 private fun PackStickerTile(
   sticker: RemotePackSticker,
+  allowNetworkFetch: Boolean,
   isSelected: Boolean,
   isImported: Boolean,
   onToggleSelect: () -> Unit,
   onLongPressPreview: () -> Unit
 ) {
   val context = LocalContext.current
-  val cachedFile by produceState<File?>(initialValue = null, sticker.remoteKey) {
-    if (sticker.bundledAssetPath == null) {
-      value = GitHubMemePackSource.resolveStickerPreviewFile(context, sticker)
+  val readyThumb = remember(sticker.remoteKey) { GitHubMemePackSource.getReadyThumb(sticker.remoteKey) }
+  val cachedFile by produceState<File?>(initialValue = readyThumb, sticker.remoteKey, allowNetworkFetch) {
+    if (value != null || sticker.bundledAssetPath != null) return@produceState
+    if (allowNetworkFetch) {
+      value = GitHubMemePackSource.resolveStickerThumbFile(context, sticker)
     }
   }
 
@@ -1229,12 +1255,13 @@ private fun StickerZoomPreviewDialog(
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
-  val cachedFile by produceState<File?>(initialValue = null, sticker.remoteKey) {
+  val thumbFallback = remember(sticker.remoteKey) { GitHubMemePackSource.getReadyThumb(sticker.remoteKey) }
+  val fullFile by produceState<File?>(initialValue = null, sticker.remoteKey) {
     if (sticker.bundledAssetPath == null) {
-      value = GitHubMemePackSource.resolveStickerPreviewFile(context, sticker)
+      value = GitHubMemePackSource.resolveStickerOriginalFile(context, sticker)
     }
   }
-  val modelData: Any? = sticker.bundledAssetPath?.let { "file:///android_asset/$it" } ?: cachedFile
+  val modelData: Any? = sticker.bundledAssetPath?.let { "file:///android_asset/$it" } ?: fullFile ?: thumbFallback
   val sizeLabel = remember(sticker.sizeBytes) {
     when {
       sticker.sizeBytes >= 1024 * 1024 -> "%.2f MB".format(sticker.sizeBytes / (1024.0 * 1024.0))
@@ -1404,9 +1431,14 @@ private fun PlazaPreviewStrip(repo: BoundGitHubRepo) {
       }
     } else {
       repo.previewPaths.take(4).forEach { relPath ->
-        val cachedFile by produceState<File?>(initialValue = null, repo.id, relPath) {
-          value = withContext(Dispatchers.IO) {
-            GitHubMemePackSource.resolvePreviewFile(context, repo, relPath)
+        val fullPath = if (repo.subpath.isBlank()) relPath else "${repo.subpath.trim('/')}/$relPath"
+        val key = remember(repo.id, fullPath) {
+          GitHubMemePackSource.canonicalRemoteKey(repo.owner, repo.repo, fullPath)
+        }
+        val ready = remember(key) { GitHubMemePackSource.getReadyThumb(key) }
+        val cachedFile by produceState<File?>(initialValue = ready, repo.id, relPath) {
+          if (value == null) {
+            value = GitHubMemePackSource.resolvePreviewFile(context, repo, relPath)
           }
         }
         Box(

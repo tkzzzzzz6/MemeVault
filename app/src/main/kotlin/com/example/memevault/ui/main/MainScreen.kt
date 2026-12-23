@@ -11,7 +11,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -27,8 +26,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.draganddrop.dragAndDropSource
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,6 +85,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropTransferData
@@ -116,10 +114,14 @@ import com.example.memevault.data.GridContentMode
 import com.example.memevault.data.MemeItem
 import com.example.memevault.data.SortMode
 import com.example.memevault.engine.ChatAppMediaImporter
+import com.example.memevault.engine.LocalThumbCache
 import com.example.memevault.engine.MemeSender
 import com.example.memevault.engine.ShizukuBridge
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import rikka.shizuku.Shizuku
 
 @Composable
@@ -561,8 +563,21 @@ private fun GalleryHomeScreen(
   val haptics = LocalHapticFeedback.current
   var sortMenuExpanded by remember { mutableStateOf(false) }
 
-  // Pause hidden grid GIF animations whenever an overlay screen covers the gallery
-  val effectiveAnimateGridGifs = state.settings.animateGridGifs && !isOverlayOpen
+  // Pause grid GIF animation whenever an overlay covers the gallery OR while the user is actively scrolling
+  var scrollSettled by remember { mutableStateOf(true) }
+  LaunchedEffect(gridState) {
+    snapshotFlow { gridState.isScrollInProgress }
+      .distinctUntilChanged()
+      .collectLatest { scrolling ->
+        if (scrolling) {
+          scrollSettled = false
+        } else {
+          delay(180L)
+          scrollSettled = true
+        }
+      }
+  }
+  val effectiveAnimateGridGifs = state.settings.animateGridGifs && !isOverlayOpen && scrollSettled
 
   Box(
     modifier = Modifier
@@ -1142,28 +1157,28 @@ private fun ExpressiveGalleryTile(
   onClick: () -> Unit,
   onLongClick: () -> Unit
 ) {
-  val shape = RoundedCornerShape(15.dp)
+  val shape = remember { RoundedCornerShape(15.dp) }
   val containMode = gridContentMode == GridContentMode.CONTAIN
   val context = LocalContext.current
 
-  // Pure GPU-layer tactile press bounce (zero layout pass!)
-  val interactionSource = remember { MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
-  val pressScale by animateFloatAsState(
-    targetValue = if (isPressed) 0.94f else 1f,
-    animationSpec = spring(dampingRatio = 0.72f, stiffness = 620f),
-    label = "TilePressScale"
-  )
+  // O(1) non-blocking hit to pre-generated 256px WebP static thumbnail (~5-15 KB)
+  val readyThumb = LocalThumbCache.getReadyThumb(meme.sha256)
+  val playAnimated = animateGifs && meme.isAnimated
 
-  val request = remember(file.path, animateGifs, meme.isAnimated) {
-    val thumbKey = MemeSender.thumbnailMemoryCacheKey(file, animateGifs, meme.isAnimated)
+  val request = remember(file.path, readyThumb?.path, playAnimated, meme.sha256) {
+    val modelFile = if (playAnimated) file else (readyThumb ?: file)
+    val thumbKey = if (playAnimated) {
+      MemeSender.thumbnailMemoryCacheKey(file, animateGifs = true, isAnimated = true)
+    } else {
+      "${meme.sha256.take(16)}_static_256"
+    }
     ImageRequest.Builder(context)
-      .data(file)
+      .data(modelFile)
       .memoryCacheKey(thumbKey)
-      .size(if (meme.isAnimated) 192 else 256)
+      .size(if (playAnimated) 192 else 256)
       .precision(Precision.INEXACT)
       .apply {
-        if (!animateGifs && meme.isAnimated) {
+        if (!playAnimated) {
           decoderFactory(BitmapFactoryDecoder.Factory())
         }
       }
@@ -1179,15 +1194,9 @@ private fun ExpressiveGalleryTile(
           flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
         )
       }
-      .clickable(
-        interactionSource = interactionSource,
-        indication = null,
-        onClick = onClick
-      )
+      .clickable(onClick = onClick)
   } else {
     Modifier.combinedClickable(
-      interactionSource = interactionSource,
-      indication = null,
       onClick = onClick,
       onLongClick = onLongClick
     )
@@ -1197,10 +1206,6 @@ private fun ExpressiveGalleryTile(
     modifier = Modifier
       .fillMaxWidth()
       .aspectRatio(1f)
-      .graphicsLayer {
-        scaleX = pressScale
-        scaleY = pressScale
-      }
       .clip(shape)
       .background(MaterialTheme.colorScheme.surfaceContainerLow)
       .then(

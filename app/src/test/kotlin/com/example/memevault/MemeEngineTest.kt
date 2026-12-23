@@ -202,6 +202,39 @@ class MemeEngineTest {
   }
 
   @Test
+  fun edgeThumbnailProxyAndJsDelivrCircuitBreaker_workAsExpected() {
+    GitHubMemePackSource.resetCircuitBreakerForTest()
+    val origUrls = GitHubMemePackSource.buildCandidateDownloadUrls(
+      owner = "AstrBotDevs",
+      repo = "astrbot-seio-stickers",
+      branch = "main",
+      repoPath = "stickers/042_坐牢2.gif",
+      sizeBytes = 400_000L
+    )
+    assertEquals(2, origUrls.size)
+
+    // Thumbnail proxy must use wsrv.nl static 200px WebP first with original fallbacks
+    val thumbUrls = GitHubMemePackSource.buildThumbnailUrls(origUrls, maxEdgePx = 200)
+    assertTrue(thumbUrls[0].startsWith("https://wsrv.nl/?url="))
+    assertTrue(thumbUrls[0].contains("output=webp"))
+    assertTrue(thumbUrls[0].contains("n=1"))
+    assertTrue(thumbUrls.contains(origUrls.last()))
+
+    // Once a >50 MB repo trips jsDelivr 403 breaker, subsequent URLs bypass jsDelivr immediately
+    GitHubMemePackSource.markJsDelivrBlocked("AstrBotDevs", "astrbot-seio-stickers")
+    val afterBreaker = GitHubMemePackSource.buildCandidateDownloadUrls(
+      owner = "AstrBotDevs",
+      repo = "astrbot-seio-stickers",
+      branch = "main",
+      repoPath = "stickers/203_补水.gif",
+      sizeBytes = 400_000L
+    )
+    assertEquals(1, afterBreaker.size)
+    assertTrue(afterBreaker[0].startsWith("https://raw.githubusercontent.com/"))
+    GitHubMemePackSource.resetCircuitBreakerForTest()
+  }
+
+  @Test
   fun shareTargets_sortByUsageCountThenRecencyThenCuratedPriority() {
     val installed = listOf(
       DirectShareTarget.WECHAT,
