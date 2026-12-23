@@ -17,3 +17,6 @@
 keystore.properties
 keystore/
 local-release-keystore*
+
+# Personal VS Code local overrides (shared .vscode/*.json remain tracked)
+.vscode/*.local.json

@@ -1,0 +1,167 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Android: Build & Install R8 Release (Keep Data)",
+      "type": "shell",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "windows": {
+        "command": "$adb = if ($env:ANDROID_HOME -and (Test-Path \"$env:ANDROID_HOME\\platform-tools\\adb.exe\")) { \"$env:ANDROID_HOME\\platform-tools\\adb.exe\" } elseif (Test-Path \"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\adb.exe\") { \"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\adb.exe\" } else { 'adb' }; .\\gradlew.bat assembleRelease -PuseDebugSigning=true; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & $adb install -r app\\build\\outputs\\apk\\release\\app-release.apk; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & $adb shell am start -W -n com.example.memevault/.MainActivity"
+      },
+      "linux": {
+        "command": "./gradlew assembleRelease -PuseDebugSigning=true && adb install -r app/build/outputs/apk/release/app-release.apk && adb shell am start -W -n com.example.memevault/.MainActivity"
+      },
+      "osx": {
+        "command": "./gradlew assembleRelease -PuseDebugSigning=true && adb install -r app/build/outputs/apk/release/app-release.apk && adb shell am start -W -n com.example.memevault/.MainActivity"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Android: Build & Install Debug",
+      "type": "shell",
+      "group": "build",
+      "windows": {
+        "command": "$adb = if ($env:ANDROID_HOME -and (Test-Path \"$env:ANDROID_HOME\\platform-tools\\adb.exe\")) { \"$env:ANDROID_HOME\\platform-tools\\adb.exe\" } elseif (Test-Path \"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\adb.exe\") { \"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\adb.exe\" } else { 'adb' }; .\\gradlew.bat assembleDebug; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & $adb install -r app\\build\\outputs\\apk\\debug\\app-debug.apk; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & $adb shell am start -W -n com.example.memevault/.MainActivity"
+      },
+      "linux": {
+        "command": "./gradlew assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk && adb shell am start -W -n com.example.memevault/.MainActivity"
+      },
+      "osx": {
+        "command": "./gradlew assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk && adb shell am start -W -n com.example.memevault/.MainActivity"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Android: Run Unit Tests",
+      "type": "shell",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "windows": {
+        "command": ".\\gradlew.bat testDebugUnitTest"
+      },
+      "linux": {
+        "command": "./gradlew testDebugUnitTest"
+      },
+      "osx": {
+        "command": "./gradlew testDebugUnitTest"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Android: Full CI Check (Test + Lint + Debug)",
+      "type": "shell",
+      "group": "test",
+      "windows": {
+        "command": ".\\gradlew.bat testDebugUnitTest lintDebug assembleDebug"
+      },
+      "linux": {
+        "command": "./gradlew testDebugUnitTest lintDebug assembleDebug"
+      },
+      "osx": {
+        "command": "./gradlew testDebugUnitTest lintDebug assembleDebug"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "ADB: Logcat (MemeVault & Crashes)",
+      "type": "shell",
+      "isBackground": true,
+      "windows": {
+        "command": "$adb = if ($env:ANDROID_HOME -and (Test-Path \"$env:ANDROID_HOME\\platform-tools\\adb.exe\")) { \"$env:ANDROID_HOME\\platform-tools\\adb.exe\" } elseif (Test-Path \"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\adb.exe\") { \"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\adb.exe\" } else { 'adb' }; & $adb logcat -v time AndroidRuntime:E MemeVault:D *:S"
+      },
+      "linux": {
+        "command": "adb logcat -v time AndroidRuntime:E MemeVault:D *:S"
+      },
+      "osx": {
+        "command": "adb logcat -v time AndroidRuntime:E MemeVault:D *:S"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "ADB: Mirror Device (scrcpy 120fps)",
+      "type": "shell",
+      "isBackground": true,
+      "windows": {
+        "command": "$adb = if ($env:ANDROID_HOME -and (Test-Path \"$env:ANDROID_HOME\\platform-tools\\adb.exe\")) { \"$env:ANDROID_HOME\\platform-tools\\adb.exe\" } elseif (Test-Path \"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\adb.exe\") { \"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\adb.exe\" } else { 'adb' }; $env:ADB = $adb; $scrcpy = (Get-Command scrcpy -ErrorAction SilentlyContinue).Source; if (-not $scrcpy) { $scrcpy = (Get-ChildItem \"$env:LOCALAPPDATA\\Microsoft\\WinGet\\Packages\\Genymobile.scrcpy*\\*\\scrcpy.exe\" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }; if (-not $scrcpy) { throw 'scrcpy not found. Install via: winget install Genymobile.scrcpy' }; & $scrcpy --window-title='MemeVault (120fps)' --always-on-top --stay-awake --max-fps=120 -m 1080"
+      },
+      "linux": {
+        "command": "scrcpy --window-title='MemeVault (120fps)' --always-on-top --stay-awake --max-fps=120 -m 1080"
+      },
+      "osx": {
+        "command": "scrcpy --window-title='MemeVault (120fps)' --always-on-top --stay-awake --max-fps=120 -m 1080"
+      },
+      "presentation": {
+        "reveal": "silent",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Plaza: Validate registry/packs.json (Local Schema)",
+      "type": "shell",
+      "windows": {
+        "command": "python scripts/validate_registry.py --registry registry/packs.json"
+      },
+      "linux": {
+        "command": "python3 scripts/validate_registry.py --registry registry/packs.json"
+      },
+      "osx": {
+        "command": "python3 scripts/validate_registry.py --registry registry/packs.json"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Plaza: Validate registry/packs.json (Remote GitHub Audit)",
+      "type": "shell",
+      "windows": {
+        "command": "if (-not $env:GITHUB_TOKEN -and (Get-Command gh -ErrorAction SilentlyContinue)) { $env:GITHUB_TOKEN = (gh auth token).Trim() }; python scripts/validate_registry.py --registry registry/packs.json --check-remote"
+      },
+      "linux": {
+        "command": "GITHUB_TOKEN=${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || true)} python3 scripts/validate_registry.py --registry registry/packs.json --check-remote"
+      },
+      "osx": {
+        "command": "GITHUB_TOKEN=${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || true)} python3 scripts/validate_registry.py --registry registry/packs.json --check-remote"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}

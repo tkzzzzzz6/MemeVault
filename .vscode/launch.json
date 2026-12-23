@@ -1,0 +1,46 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Python: Validate Registry (Schema Only)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/validate_registry.py",
+      "args": [
+        "--registry",
+        "${workspaceFolder}/registry/packs.json"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Python: Validate Registry (Remote Audit)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/validate_registry.py",
+      "args": [
+        "--registry",
+        "${workspaceFolder}/registry/packs.json",
+        "--check-remote"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Python: Build Plaza Thumb Packs (Local Test)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/build_thumb_packs.py",
+      "args": [
+        "--registry",
+        "${workspaceFolder}/registry/packs.json",
+        "--out-dir",
+        "${workspaceFolder}/build/local-thumbs",
+        "--workers",
+        "8"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}

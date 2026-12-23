@@ -1,0 +1,53 @@
+{
+  "files.encoding": "utf8",
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "editor.tabSize": 2,
+  "editor.insertSpaces": true,
+  "editor.detectIndentation": false,
+  "[python]": {
+    "editor.tabSize": 4
+  },
+  "[markdown]": {
+    "files.trimTrailingWhitespace": false
+  },
+  "files.exclude": {
+    "**/.gradle": true,
+    "**/.kotlin": true,
+    "**/.idea": true,
+    "**/build": true,
+    "app/build": true
+  },
+  "files.watcherExclude": {
+    "**/.git/objects/**": true,
+    "**/.git/subtree-cache/**": true,
+    "**/.gradle/**": true,
+    "**/.kotlin/**": true,
+    "**/.idea/**": true,
+    "**/build/**": true,
+    "app/build/**": true,
+    "keystore/**": true
+  },
+  "search.exclude": {
+    "**/.gradle": true,
+    "**/.kotlin": true,
+    "**/.idea": true,
+    "**/build": true,
+    "app/build": true,
+    "keystore": true,
+    "app/src/main/assets/github_memes": true,
+    "docs/screenshots": true,
+    "docs/branding": true
+  },
+  "java.import.gradle.enabled": false,
+  "java.gradle.buildServer.enabled": "off",
+  "java.autobuild.enabled": false,
+  "gradle.autoDetect": "on",
+  "gradle.nestedProjects": false,
+  "gradle.reuseTerminals": "task",
+  "yaml.schemas": {
+    "https://json.schemastore.org/github-workflow.json": ".github/workflows/*.yml",
+    "https://json.schemastore.org/github-issue-forms.json": ".github/ISSUE_TEMPLATE/*.yml"
+  }
+}
