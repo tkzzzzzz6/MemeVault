@@ -113,6 +113,7 @@ import com.example.memevault.data.FilterMode
 import com.example.memevault.data.GridContentMode
 import com.example.memevault.data.MemeItem
 import com.example.memevault.data.SortMode
+import com.example.memevault.data.UpdatePhase
 import com.example.memevault.engine.ChatAppMediaImporter
 import com.example.memevault.engine.LocalThumbCache
 import com.example.memevault.engine.MemeSender
@@ -265,6 +266,7 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
       onOpenGitHubRepos = { viewModel.openGitHubRepos() },
       onOpenSimilar = { viewModel.openSimilarCleanup() },
       onOpenSettings = { viewModel.openSettings() },
+      onOpenUpdateDialog = { viewModel.openUpdateDialog() },
       onOpenNewCollection = { viewModel.setShowNewCollectionDialog(true) },
       onClearSelection = { viewModel.clearSelection() },
       onSelectAll = { viewModel.selectAllVisible() },
@@ -411,6 +413,10 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
               onLongPressDragChange = { viewModel.updateLongPressDragToChat(it) },
               onConvertStaticGifChange = { viewModel.updateConvertStaticToRealGif(it) },
               onAnimateGifsChange = { viewModel.updateAnimateGridGifs(it) },
+              onAutoCheckUpdatesChange = { viewModel.updateAutoCheckUpdates(it) },
+              onCheckUpdate = { viewModel.checkForAppUpdate(manual = true) },
+              onOpenUpdateDialog = { viewModel.openUpdateDialog() },
+              onOpenReleasesPage = { viewModel.openReleasesInBrowser(context) },
               onReScanOcr = { viewModel.reScanAllOcr() },
               onOpenChatImport = { viewModel.openChatImport(context) },
               onOpenGitHubRepos = { viewModel.openGitHubRepos() },
@@ -536,6 +542,25 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
       onDismiss = { viewModel.setShowBindRepoDialog(false) }
     )
   }
+
+  if (state.updateState.showDialog && state.updateState.latestRelease != null) {
+    AppUpdateDialog(
+      updateState = state.updateState,
+      onSelectChannel = { viewModel.selectUpdateChannel(it) },
+      onStartDownload = { viewModel.startUpdateDownload(context) },
+      onRetryWithMirror = {
+        viewModel.startUpdateDownload(
+          context,
+          overrideChannel = com.example.memevault.data.UpdateDownloadChannel.MIRROR_GHPROXY
+        )
+      },
+      onCancelDownload = { viewModel.cancelUpdateDownload() },
+      onInstallNow = { viewModel.triggerApkInstall(context) },
+      onOpenInBrowser = { viewModel.openReleasesInBrowser(context) },
+      onIgnoreVersion = { viewModel.ignoreCurrentUpdate() },
+      onDismiss = { viewModel.dismissUpdateDialog() }
+    )
+  }
 }
 
 @Composable
@@ -553,6 +578,7 @@ private fun GalleryHomeScreen(
   onOpenGitHubRepos: () -> Unit,
   onOpenSimilar: () -> Unit,
   onOpenSettings: () -> Unit,
+  onOpenUpdateDialog: () -> Unit,
   onOpenNewCollection: () -> Unit,
   onClearSelection: () -> Unit,
   onSelectAll: () -> Unit,
@@ -728,6 +754,36 @@ private fun GalleryHomeScreen(
                 }
               }
 
+              state.updateState.phase == UpdatePhase.DOWNLOADING || state.updateState.phase == UpdatePhase.VERIFYING -> {
+                Surface(
+                  onClick = onOpenUpdateDialog,
+                  shape = CircleShape,
+                  color = MaterialTheme.colorScheme.tertiaryContainer
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                  ) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(11.dp),
+                      strokeWidth = 1.8.dp,
+                      color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    Text(
+                      text = if (state.updateState.phase == UpdatePhase.VERIFYING) {
+                        "校验中…"
+                      } else {
+                        "更新 ${(state.updateState.progressFraction * 100).toInt()}%"
+                      },
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onTertiaryContainer,
+                      maxLines = 1
+                    )
+                  }
+                }
+              }
+
               state.allMemes.isNotEmpty() -> {
                 Surface(
                   shape = CircleShape,
@@ -806,6 +862,16 @@ private fun GalleryHomeScreen(
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(19.dp)
               )
+              if (state.showUpdateBadge) {
+                Box(
+                  modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(7.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error)
+                )
+              }
             }
           }
         }

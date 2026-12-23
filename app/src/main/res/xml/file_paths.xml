@@ -2,4 +2,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="memes" path="memes/" />
     <cache-path name="share_tmp" path="share_tmp/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

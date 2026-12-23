@@ -33,7 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-class MemeRepository(private val appContext: Context) {
+class MemeRepository(val appContext: Context) {
   private val db = MemeDatabaseHelper(appContext)
   val preferences = MemePreferences(appContext)
   private val ocrEngine = OfflineOcrEngine()

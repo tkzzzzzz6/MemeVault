@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,20 +31,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -70,6 +75,7 @@ import coil3.compose.AsyncImage
 import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
 import com.example.memevault.R
+import com.example.memevault.data.AppUpdateState
 import com.example.memevault.data.DirectShareTarget
 import com.example.memevault.data.GridContentMode
 import com.example.memevault.data.M3PaletteSeed
@@ -77,8 +83,14 @@ import com.example.memevault.data.MemeCollection
 import com.example.memevault.data.MemeItem
 import com.example.memevault.data.SimilarGroup
 import com.example.memevault.data.ThemeMode
+import com.example.memevault.data.UpdateDownloadChannel
+import com.example.memevault.data.UpdatePhase
+import com.example.memevault.engine.AppUpdateEngine
 import com.example.memevault.engine.MemeSender
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -334,6 +346,10 @@ fun SettingsScreen(
   onLongPressDragChange: (Boolean) -> Unit,
   onConvertStaticGifChange: (Boolean) -> Unit,
   onAnimateGifsChange: (Boolean) -> Unit,
+  onAutoCheckUpdatesChange: (Boolean) -> Unit,
+  onCheckUpdate: () -> Unit,
+  onOpenUpdateDialog: () -> Unit,
+  onOpenReleasesPage: () -> Unit,
   onReScanOcr: () -> Unit,
   onOpenChatImport: () -> Unit,
   onOpenGitHubRepos: () -> Unit,
@@ -705,6 +721,151 @@ fun SettingsScreen(
           }
         }
       }
+
+      // Group 4: Version & In-App Updates (GitHub Releases + CDN Fallback + SHA-256 Verification)
+      val updateState = state.updateState
+      SettingsSection(title = "版本与更新") {
+        SegmentedCardItem(SegmentPosition.FIRST) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable(onClick = onOpenReleasesPage)
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                Text(
+                  text = "当前版本 ${updateState.currentVersion.displayVersion}",
+                  style = MaterialTheme.typography.bodyLarge
+                )
+                Surface(
+                  shape = CircleShape,
+                  color = if (updateState.currentVersion.isDebugBuild) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                  } else {
+                    MaterialTheme.colorScheme.secondaryContainer
+                  }
+                ) {
+                  Text(
+                    text = if (updateState.currentVersion.isDebugBuild) "调试版" else "正式版",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (updateState.currentVersion.isDebugBuild) {
+                      MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                      MaterialTheme.colorScheme.onSecondaryContainer
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                  )
+                }
+              }
+              Text(
+                text = "Build ${updateState.currentVersion.versionCode} · 点击前往 GitHub Releases",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+            Icon(
+              Icons.AutoMirrored.Outlined.OpenInNew,
+              contentDescription = "打开 GitHub Releases",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(19.dp)
+            )
+          }
+        }
+
+        SegmentedCardItem(SegmentPosition.MIDDLE) {
+          SettingsToggleItem(
+            title = "启动时自动检查更新",
+            subtitle = "每日静默检查一次 GitHub 正式版（支持 ETag 零限流与 CDN 兜底），不阻塞启动",
+            checked = settings.autoCheckUpdates,
+            onCheckedChange = onAutoCheckUpdatesChange
+          )
+        }
+
+        SegmentedCardItem(SegmentPosition.LAST) {
+          val isChecking = updateState.phase == UpdatePhase.CHECKING
+          val isDownloading = updateState.phase == UpdatePhase.DOWNLOADING || updateState.phase == UpdatePhase.VERIFYING
+          val subtitleText = when {
+            isChecking -> "正在连接 GitHub Releases 检查最新版本…"
+            isDownloading -> if (updateState.phase == UpdatePhase.VERIFYING) {
+              "正在校验官方 SHA-256 指纹…"
+            } else {
+              "正在下载 ${(updateState.progressFraction * 100).toInt()}%（点此查看进度）"
+            }
+            updateState.hasNewerRelease && updateState.latestRelease != null ->
+              "发现新版本 ${updateState.latestRelease.tagName}（${AppUpdateEngine.formatBytes(updateState.latestRelease.apkSizeBytes)}），点击查看更新日志并升级"
+            updateState.lastCheckedAt > 0L -> {
+              val fmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+              "当前已是最新版 · 上次检查 ${fmt.format(Date(updateState.lastCheckedAt))}"
+            }
+            else -> "点击立即检查 GitHub 最新签名正式版，下载后自动校验 SHA-256"
+          }
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable(enabled = !isChecking) {
+                if (updateState.hasNewerRelease && updateState.latestRelease != null) {
+                  onOpenUpdateDialog()
+                } else {
+                  onCheckUpdate()
+                }
+              }
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                Text(
+                  text = if (updateState.hasNewerRelease) "立即更新" else "检查更新",
+                  style = MaterialTheme.typography.bodyLarge
+                )
+                if (updateState.hasNewerRelease && updateState.latestRelease != null) {
+                  Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.errorContainer
+                  ) {
+                    Text(
+                      text = "NEW ${updateState.latestRelease.tagName}",
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.onErrorContainer,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                  }
+                }
+              }
+              Text(
+                text = subtitleText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+            if (isChecking || isDownloading) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.2.dp,
+                color = MaterialTheme.colorScheme.primary
+              )
+            } else {
+              Icon(
+                Icons.Outlined.SystemUpdate,
+                contentDescription = "检查更新",
+                tint = if (updateState.hasNewerRelease) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(21.dp)
+              )
+            }
+          }
+        }
+      }
     }
   }
 }
@@ -962,6 +1123,308 @@ fun BatchAddCollectionDialog(
     confirmButton = {},
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("关闭") }
+    }
+  )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AppUpdateDialog(
+  updateState: AppUpdateState,
+  onSelectChannel: (UpdateDownloadChannel) -> Unit,
+  onStartDownload: () -> Unit,
+  onRetryWithMirror: () -> Unit,
+  onCancelDownload: () -> Unit,
+  onInstallNow: () -> Unit,
+  onOpenInBrowser: () -> Unit,
+  onIgnoreVersion: () -> Unit,
+  onDismiss: () -> Unit
+) {
+  val release = updateState.latestRelease ?: return
+  val phase = updateState.phase
+  val isBusy = phase == UpdatePhase.DOWNLOADING || phase == UpdatePhase.VERIFYING
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    shape = RoundedCornerShape(26.dp),
+    title = {
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Icon(
+            Icons.Outlined.SystemUpdate,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp)
+          )
+          Text("发现新版本", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+            Text(
+              text = "${updateState.currentVersion.displayVersion} → ${release.tagName}",
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+          }
+          if (release.apkSizeBytes > 0L) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+              Text(
+                text = AppUpdateEngine.formatBytes(release.apkSizeBytes),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+              )
+            }
+          }
+          Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            Text(
+              text = release.sourceLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            )
+          }
+        }
+      }
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Scrollable release changelog
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(max = 210.dp)
+              .verticalScroll(rememberScrollState())
+              .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+          ) {
+            Text(
+              text = release.changelog,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+          }
+        }
+
+        // Download channel selector (when not actively downloading/verifying)
+        if (!isBusy && phase != UpdatePhase.SIGNING_MISMATCH) {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              UpdateDownloadChannel.entries.forEach { ch ->
+                val selected = updateState.downloadChannel == ch
+                Surface(
+                  onClick = { onSelectChannel(ch) },
+                  shape = if (selected) CircleShape else RoundedCornerShape(12.dp),
+                  color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                  Text(
+                    text = ch.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                  )
+                }
+              }
+            }
+            Text(
+              text = "下载后强制校验官方 SHA-256 哈希，镜像加速也可确保零篡改。",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+        }
+
+        // Progress / verification / permission / mismatch / error feedback
+        when (phase) {
+          UpdatePhase.DOWNLOADING -> {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              if (updateState.totalBytes > 0L) {
+                LinearProgressIndicator(
+                  progress = { updateState.progressFraction },
+                  modifier = Modifier.fillMaxWidth()
+                )
+              } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+              }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+              ) {
+                Text(
+                  text = "${AppUpdateEngine.formatBytes(updateState.downloadedBytes)} / ${AppUpdateEngine.formatBytes(updateState.totalBytes)}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                  text = "${(updateState.progressFraction * 100).toInt()}%",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.primary
+                )
+              }
+            }
+          }
+
+          UpdatePhase.VERIFYING -> {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+              Text(
+                text = updateState.statusDetail ?: "正在校验 SHA-256 安全指纹…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+              )
+            }
+          }
+
+          UpdatePhase.NEEDS_INSTALL_PERMISSION -> {
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = MaterialTheme.colorScheme.secondaryContainer,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Text(
+                text = updateState.statusDetail ?: "请在系统设置中允许 MemeVault 安装未知应用，返回后将自动继续安装。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(12.dp)
+              )
+            }
+          }
+
+          UpdatePhase.SIGNING_MISMATCH -> {
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = MaterialTheme.colorScheme.errorContainer,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Text(
+                text = updateState.errorMessage ?: "当前安装包签名与官方发布版不一致，无法直接覆盖安装。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(12.dp)
+              )
+            }
+          }
+
+          UpdatePhase.ERROR -> {
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = MaterialTheme.colorScheme.errorContainer,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Text(
+                text = updateState.errorMessage ?: "下载或验证失败，请切换国内镜像加速或使用浏览器下载。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(12.dp)
+              )
+            }
+          }
+
+          UpdatePhase.READY_TO_INSTALL -> {
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = MaterialTheme.colorScheme.primaryContainer,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Text(
+                text = updateState.statusDetail ?: "安装包校验通过，点击下方按钮立即覆盖更新。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(12.dp)
+              )
+            }
+          }
+
+          else -> Unit
+        }
+      }
+    },
+    confirmButton = {
+      when (phase) {
+        UpdatePhase.DOWNLOADING -> {
+          FilledTonalButton(onClick = onDismiss, shape = CircleShape) {
+            Text("后台下载")
+          }
+        }
+        UpdatePhase.VERIFYING -> {
+          Button(onClick = {}, enabled = false, shape = CircleShape) {
+            Text("校验中…")
+          }
+        }
+        UpdatePhase.READY_TO_INSTALL -> {
+          Button(onClick = onInstallNow, shape = CircleShape) {
+            Text("立即安装")
+          }
+        }
+        UpdatePhase.NEEDS_INSTALL_PERMISSION -> {
+          Button(onClick = onInstallNow, shape = CircleShape) {
+            Text("前往授权安装")
+          }
+        }
+        UpdatePhase.SIGNING_MISMATCH -> {
+          Button(onClick = onOpenInBrowser, shape = CircleShape) {
+            Text("打开 Releases")
+          }
+        }
+        UpdatePhase.ERROR -> {
+          if (updateState.downloadChannel == UpdateDownloadChannel.DIRECT) {
+            Button(onClick = onRetryWithMirror, shape = CircleShape) {
+              Text("国内加速重试")
+            }
+          } else {
+            Button(onClick = onStartDownload, shape = CircleShape) {
+              Text("重试下载")
+            }
+          }
+        }
+        else -> {
+          Button(onClick = onStartDownload, shape = CircleShape) {
+            Text("立即更新")
+          }
+        }
+      }
+    },
+    dismissButton = {
+      when (phase) {
+        UpdatePhase.DOWNLOADING -> {
+          TextButton(onClick = onCancelDownload) { Text("取消下载") }
+        }
+        UpdatePhase.VERIFYING -> Unit
+        UpdatePhase.SIGNING_MISMATCH, UpdatePhase.READY_TO_INSTALL, UpdatePhase.NEEDS_INSTALL_PERMISSION -> {
+          TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+        UpdatePhase.ERROR -> {
+          Row {
+            TextButton(onClick = onOpenInBrowser) { Text("浏览器下载") }
+            TextButton(onClick = onDismiss) { Text("关闭") }
+          }
+        }
+        else -> {
+          Row {
+            TextButton(onClick = onIgnoreVersion) { Text("忽略此版") }
+            TextButton(onClick = onOpenInBrowser) { Text("浏览器") }
+            TextButton(onClick = onDismiss) { Text("稍后") }
+          }
+        }
+      }
     }
   )
 }

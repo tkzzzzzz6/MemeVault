@@ -1,11 +1,13 @@
 package com.example.memevault.ui.main
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.memevault.data.AppSettings
+import com.example.memevault.data.AppUpdateState
 import com.example.memevault.data.BoundGitHubRepo
 import com.example.memevault.data.ChatImportSource
 import com.example.memevault.data.ChatMediaCandidate
@@ -29,13 +31,19 @@ import com.example.memevault.data.ShizukuState
 import com.example.memevault.data.SimilarGroup
 import com.example.memevault.data.SortMode
 import com.example.memevault.data.ThemeMode
+import com.example.memevault.data.UpdateDownloadChannel
+import com.example.memevault.data.UpdatePhase
+import com.example.memevault.engine.AppUpdateEngine
 import com.example.memevault.engine.ChatAppMediaImporter
 import com.example.memevault.engine.MemeSender
 import com.example.memevault.engine.PerceptualHash
 import com.example.memevault.engine.ShizukuBridge
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -90,7 +98,9 @@ data class MemeVaultUiState(
   val isScanningChatMedia: Boolean = false,
   val shizukuState: ShizukuState = ShizukuState.NOT_INSTALLED,
   val shizukuEntries: List<ShizukuCacheEntry> = emptyList(),
-  val isScanningShizuku: Boolean = false
+  val isScanningShizuku: Boolean = false,
+  val updateState: AppUpdateState = AppUpdateState(),
+  val showUpdateBadge: Boolean = false
 ) {
   val isSelectionMode: Boolean get() = selectedIds.isNotEmpty()
   val ocrIndexedCount: Int get() = allMemes.count { it.ocrStatus == OcrStatus.DONE && it.ocrText.isNotBlank() }
@@ -118,7 +128,9 @@ private data class LocalControls(
   val shizukuState: ShizukuState = ShizukuState.NOT_INSTALLED,
   val shizukuEntries: List<ShizukuCacheEntry> = emptyList(),
   val isScanningShizuku: Boolean = false,
-  val packDetailState: PackDetailState = PackDetailState()
+  val packDetailState: PackDetailState = PackDetailState(),
+  val updateState: AppUpdateState = AppUpdateState(),
+  val ignoredUpdateTag: String? = null
 )
 
 private data class SystemStatusBundle(
@@ -132,13 +144,38 @@ private data class SystemStatusBundle(
 )
 
 class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
-  private val controls = MutableStateFlow(LocalControls())
+  private val installedVersion = AppUpdateEngine.readInstalledVersion(repo.appContext)
+  private val controls = MutableStateFlow(
+    LocalControls(
+      updateState = AppUpdateState(
+        currentVersion = installedVersion,
+        lastCheckedAt = repo.preferences.getLastUpdateCheckAt()
+      ),
+      ignoredUpdateTag = repo.preferences.getIgnoredUpdateTag()
+    )
+  )
   private val detectedTargets: List<DirectShareTarget> = repo.detectInstalledShareTargets()
   private val pendingViewerShareTargets = mutableListOf<DirectShareTarget>()
   private var activeRepoSyncJob: Job? = null
+  private var activeUpdateDownloadJob: Job? = null
 
   private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
   val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+  init {
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        AppUpdateEngine.cleanupStaleApks(repo.appContext)
+      }
+      delay(2_200L)
+      val autoEnabled = repo.preferences.settings.value.autoCheckUpdates
+      val lastChecked = repo.preferences.getLastUpdateCheckAt()
+      val elapsed = System.currentTimeMillis() - lastChecked
+      if (autoEnabled && (lastChecked <= 0L || elapsed >= AppUpdateEngine.AUTO_CHECK_COOLDOWN_MS)) {
+        checkForAppUpdate(manual = false)
+      }
+    }
+  }
 
   private val baseSystemBundle = combine(
     repo.ocrProgress,
@@ -250,7 +287,10 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       isScanningChatMedia = ctrl.isScanningChatMedia,
       shizukuState = ctrl.shizukuState,
       shizukuEntries = ctrl.shizukuEntries,
-      isScanningShizuku = ctrl.isScanningShizuku
+      isScanningShizuku = ctrl.isScanningShizuku,
+      updateState = ctrl.updateState,
+      showUpdateBadge = ctrl.updateState.hasNewerRelease &&
+        ctrl.updateState.latestRelease?.tagName != ctrl.ignoredUpdateTag
     )
   }
     .flowOn(Dispatchers.Default)
@@ -865,6 +905,355 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
 
   fun updateSimilarityThreshold(value: Int) {
     repo.preferences.update { it.copy(similarityThreshold = value.coerceIn(0, 16)) }
+  }
+
+  fun updateAutoCheckUpdates(enabled: Boolean) {
+    repo.preferences.update { it.copy(autoCheckUpdates = enabled) }
+  }
+
+  fun checkForAppUpdate(manual: Boolean) {
+    val cur = controls.value.updateState
+    if (cur.phase == UpdatePhase.CHECKING ||
+      cur.phase == UpdatePhase.DOWNLOADING ||
+      cur.phase == UpdatePhase.VERIFYING
+    ) {
+      if (manual && cur.latestRelease != null) {
+        controls.update { it.copy(updateState = it.updateState.copy(showDialog = true)) }
+      }
+      return
+    }
+
+    controls.update {
+      it.copy(
+        updateState = it.updateState.copy(
+          phase = UpdatePhase.CHECKING,
+          statusDetail = "正在检查 GitHub 最新正式版…",
+          errorMessage = null
+        )
+      )
+    }
+
+    viewModelScope.launch {
+      val result = AppUpdateEngine.checkForUpdate(
+        currentVersionName = installedVersion.versionName,
+        cachedEtag = repo.preferences.getUpdateReleaseEtag(),
+        cachedRawJson = repo.preferences.getCachedLatestReleaseJson(),
+        forceFresh = manual
+      )
+      val now = System.currentTimeMillis()
+      result.onSuccess { check ->
+        repo.preferences.setLastUpdateCheckAt(now)
+        if (!check.rawJsonToCache.isNullOrBlank() || !check.newEtag.isNullOrBlank()) {
+          repo.preferences.saveCachedLatestRelease(check.newEtag, check.rawJsonToCache)
+        }
+        val release = check.release
+        val isNewer = AppUpdateEngine.isRemoteNewer(
+          currentVersionName = installedVersion.versionName,
+          currentVersionCode = installedVersion.versionCode,
+          remoteTagOrVersion = release.tagName,
+          remoteVersionCode = release.versionCode
+        )
+        if (isNewer) {
+          if (manual) {
+            repo.preferences.setIgnoredUpdateTag(null)
+          }
+          val ignoredTag = if (manual) null else repo.preferences.getIgnoredUpdateTag()
+          val shouldPopup = manual || ignoredTag != release.tagName
+          controls.update {
+            it.copy(
+              ignoredUpdateTag = ignoredTag,
+              updateState = it.updateState.copy(
+                phase = UpdatePhase.UPDATE_AVAILABLE,
+                latestRelease = release,
+                hasNewerRelease = true,
+                lastCheckedAt = now,
+                statusDetail = "来源：${release.sourceLabel}",
+                errorMessage = null,
+                showDialog = shouldPopup
+              )
+            )
+          }
+        } else {
+          controls.update {
+            it.copy(
+              updateState = it.updateState.copy(
+                phase = UpdatePhase.UP_TO_DATE,
+                latestRelease = release,
+                hasNewerRelease = false,
+                lastCheckedAt = now,
+                statusDetail = "已是最新版本（${installedVersion.displayVersion}）",
+                errorMessage = null,
+                showDialog = false
+              )
+            )
+          }
+          if (manual) {
+            _messages.tryEmit("当前已是最新版本 ${installedVersion.displayVersion}")
+          }
+        }
+      }.onFailure { err ->
+        val msg = err.message ?: "无法连接更新源"
+        controls.update { ctrl ->
+          val prev = ctrl.updateState
+          ctrl.copy(
+            updateState = prev.copy(
+              phase = if (prev.hasNewerRelease) UpdatePhase.UPDATE_AVAILABLE else UpdatePhase.ERROR,
+              statusDetail = null,
+              errorMessage = if (manual) msg else prev.errorMessage
+            )
+          )
+        }
+        if (manual) {
+          _messages.tryEmit("检查更新失败：$msg")
+        }
+      }
+    }
+  }
+
+  fun openUpdateDialog() {
+    val cur = controls.value.updateState
+    if (cur.latestRelease != null && cur.hasNewerRelease) {
+      controls.update { it.copy(updateState = it.updateState.copy(showDialog = true)) }
+    } else {
+      checkForAppUpdate(manual = true)
+    }
+  }
+
+  fun dismissUpdateDialog() {
+    controls.update { it.copy(updateState = it.updateState.copy(showDialog = false)) }
+  }
+
+  fun ignoreCurrentUpdate() {
+    val tag = controls.value.updateState.latestRelease?.tagName ?: return
+    repo.preferences.setIgnoredUpdateTag(tag)
+    controls.update {
+      it.copy(
+        ignoredUpdateTag = tag,
+        updateState = it.updateState.copy(showDialog = false)
+      )
+    }
+    _messages.tryEmit("已忽略 $tag，仍可在设置页随时手动更新")
+  }
+
+  fun selectUpdateChannel(channel: UpdateDownloadChannel) {
+    controls.update {
+      it.copy(updateState = it.updateState.copy(downloadChannel = channel))
+    }
+  }
+
+  fun startUpdateDownload(context: Context, overrideChannel: UpdateDownloadChannel? = null) {
+    val cur = controls.value.updateState
+    val release = cur.latestRelease ?: return
+    val channel = overrideChannel ?: cur.downloadChannel
+    activeUpdateDownloadJob?.cancel()
+
+    controls.update {
+      it.copy(
+        updateState = it.updateState.copy(
+          phase = UpdatePhase.DOWNLOADING,
+          downloadChannel = channel,
+          downloadedBytes = 0L,
+          totalBytes = release.apkSizeBytes,
+          statusDetail = "正在通过「${channel.label}」下载安装包…",
+          errorMessage = null,
+          showDialog = true
+        )
+      )
+    }
+
+    activeUpdateDownloadJob = viewModelScope.launch {
+      try {
+        val result = AppUpdateEngine.downloadAndVerifyApk(
+          context = repo.appContext,
+          release = release,
+          channel = channel,
+          onProgress = { downloaded, total ->
+            controls.update {
+              it.copy(
+                updateState = it.updateState.copy(
+                  phase = UpdatePhase.DOWNLOADING,
+                  downloadedBytes = downloaded,
+                  totalBytes = total
+                )
+              )
+            }
+          },
+          onVerifying = {
+            controls.update {
+              it.copy(
+                updateState = it.updateState.copy(
+                  phase = UpdatePhase.VERIFYING,
+                  statusDetail = "正在校验官方 SHA-256 安全指纹…"
+                )
+              )
+            }
+          }
+        )
+
+        result.onSuccess { apkFile ->
+          when (val sig = AppUpdateEngine.verifyApkSigningMatchesInstalled(repo.appContext, apkFile, installedVersion)) {
+            AppUpdateEngine.SigningCheckResult.Match -> {
+              controls.update {
+                it.copy(
+                  updateState = it.updateState.copy(
+                    phase = UpdatePhase.READY_TO_INSTALL,
+                    downloadedApkPath = apkFile.absolutePath,
+                    statusDetail = "SHA-256 与应用签名校验通过，正在拉起系统安装器…",
+                    errorMessage = null,
+                    showDialog = true
+                  )
+                )
+              }
+              triggerApkInstall(context)
+            }
+            is AppUpdateEngine.SigningCheckResult.Mismatch -> {
+              val hint = if (sig.isInstalledDebug) {
+                "当前运行的是本地调试签名包（${sig.installedDigestShort}…），与 GitHub 正式发布签名（${sig.apkDigestShort}…）不一致。Android 系统禁止跨签名覆盖安装，请使用正式签名包后再升级，或先备份本地表情。"
+              } else {
+                "当前安装包的签名指纹（${sig.installedDigestShort}…）与下载的新版本签名（${sig.apkDigestShort}…）不一致，Android 系统无法直接覆盖安装。"
+              }
+              controls.update {
+                it.copy(
+                  updateState = it.updateState.copy(
+                    phase = UpdatePhase.SIGNING_MISMATCH,
+                    downloadedApkPath = apkFile.absolutePath,
+                    statusDetail = "安装包 SHA-256 完整，但签名证书与当前应用不同",
+                    errorMessage = hint,
+                    showDialog = true
+                  )
+                )
+              }
+            }
+            is AppUpdateEngine.SigningCheckResult.InvalidPackage -> {
+              apkFile.delete()
+              controls.update {
+                it.copy(
+                  updateState = it.updateState.copy(
+                    phase = UpdatePhase.ERROR,
+                    downloadedApkPath = null,
+                    errorMessage = sig.reason,
+                    showDialog = true
+                  )
+                )
+              }
+            }
+          }
+        }.onFailure { err ->
+          controls.update {
+            it.copy(
+              updateState = it.updateState.copy(
+                phase = UpdatePhase.ERROR,
+                statusDetail = null,
+                errorMessage = err.message ?: "下载失败，可尝试切换国内镜像加速或使用浏览器下载",
+                showDialog = true
+              )
+            )
+          }
+        }
+      } catch (_: CancellationException) {
+        controls.update {
+          it.copy(
+            updateState = it.updateState.copy(
+              phase = UpdatePhase.UPDATE_AVAILABLE,
+              downloadedBytes = 0L,
+              statusDetail = "已取消下载"
+            )
+          )
+        }
+      } finally {
+        activeUpdateDownloadJob = null
+      }
+    }
+  }
+
+  fun cancelUpdateDownload() {
+    activeUpdateDownloadJob?.cancel()
+    activeUpdateDownloadJob = null
+    controls.update {
+      it.copy(
+        updateState = it.updateState.copy(
+          phase = UpdatePhase.UPDATE_AVAILABLE,
+          downloadedBytes = 0L,
+          statusDetail = "已取消下载"
+        )
+      )
+    }
+  }
+
+  fun triggerApkInstall(context: Context) {
+    val apkPath = controls.value.updateState.downloadedApkPath ?: return
+    val apkFile = File(apkPath)
+    if (!apkFile.isFile) {
+      controls.update {
+        it.copy(
+          updateState = it.updateState.copy(
+            phase = UpdatePhase.UPDATE_AVAILABLE,
+            downloadedApkPath = null,
+            errorMessage = "缓存的安装包已被清理，请重新下载"
+          )
+        )
+      }
+      return
+    }
+
+    if (!AppUpdateEngine.canInstallPackages(context)) {
+      controls.update {
+        it.copy(
+          updateState = it.updateState.copy(
+            phase = UpdatePhase.NEEDS_INSTALL_PERMISSION,
+            statusDetail = "请在系统设置中开启「允许来自此来源的应用」，返回后将自动继续安装",
+            errorMessage = null,
+            showDialog = true
+          )
+        )
+      }
+      runCatching {
+        context.startActivity(AppUpdateEngine.createUnknownSourcesSettingsIntent(context))
+      }.onFailure {
+        _messages.tryEmit("请手动前往系统设置授予 MemeVault「安装未知应用」权限")
+      }
+      return
+    }
+
+    runCatching {
+      context.startActivity(AppUpdateEngine.createInstallApkIntent(context, apkFile))
+      controls.update {
+        it.copy(
+          updateState = it.updateState.copy(
+            phase = UpdatePhase.READY_TO_INSTALL,
+            statusDetail = "已拉起系统安装界面，请确认完成更新",
+            errorMessage = null
+          )
+        )
+      }
+    }.onFailure { err ->
+      controls.update {
+        it.copy(
+          updateState = it.updateState.copy(
+            phase = UpdatePhase.ERROR,
+            errorMessage = "调起系统安装器失败：${err.message ?: "请检查系统安装权限"}"
+          )
+        )
+      }
+    }
+  }
+
+  fun onActivityResumed(context: Context) {
+    val cur = controls.value.updateState
+    if (cur.phase == UpdatePhase.NEEDS_INSTALL_PERMISSION && AppUpdateEngine.canInstallPackages(context)) {
+      triggerApkInstall(context)
+    }
+  }
+
+  fun openReleasesInBrowser(context: Context) {
+    val url = controls.value.updateState.latestRelease?.htmlUrl ?: AppUpdateEngine.RELEASES_HTML_URL
+    runCatching {
+      context.startActivity(
+        Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      )
+    }.onFailure {
+      _messages.tryEmit("无法打开浏览器：$url")
+    }
   }
 
   class Factory(private val repo: MemeRepository) : ViewModelProvider.Factory {

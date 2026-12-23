@@ -80,6 +80,11 @@ class MainActivity : ComponentActivity() {
     handleShareIntent(intent)
   }
 
+  override fun onResume() {
+    super.onResume()
+    viewModel.onActivityResumed(this)
+  }
+
   /** Requests the highest refresh rate supported at the current display resolution (e.g. 120Hz on ColorOS). */
   private fun requestHighestRefreshRate() {
     runCatching {

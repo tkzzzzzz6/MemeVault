@@ -56,7 +56,8 @@ class MemePreferences(context: Context) {
       longPressDragToChat = prefs.getBoolean(KEY_LONG_PRESS_DRAG, false),
       convertStaticToRealGif = prefs.getBoolean(KEY_CONVERT_STATIC_GIF, false),
       animateGridGifs = prefs.getBoolean(KEY_ANIMATE_GIFS, true),
-      similarityThreshold = prefs.getInt(KEY_SIM_THRESHOLD, 8).coerceIn(0, 16)
+      similarityThreshold = prefs.getInt(KEY_SIM_THRESHOLD, 8).coerceIn(0, 16),
+      autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true)
     )
   }
 
@@ -72,6 +73,7 @@ class MemePreferences(context: Context) {
       .putBoolean(KEY_CONVERT_STATIC_GIF, next.convertStaticToRealGif)
       .putBoolean(KEY_ANIMATE_GIFS, next.animateGridGifs)
       .putInt(KEY_SIM_THRESHOLD, next.similarityThreshold)
+      .putBoolean(KEY_AUTO_CHECK_UPDATES, next.autoCheckUpdates)
       .apply()
     _settings.value = next
   }
@@ -231,6 +233,31 @@ class MemePreferences(context: Context) {
     }.getOrDefault(emptyMap())
   }
 
+  fun getLastUpdateCheckAt(): Long = prefs.getLong(KEY_UPDATE_LAST_CHECK_AT, 0L)
+
+  fun setLastUpdateCheckAt(timestampMs: Long) {
+    prefs.edit().putLong(KEY_UPDATE_LAST_CHECK_AT, timestampMs).apply()
+  }
+
+  fun getUpdateReleaseEtag(): String? = prefs.getString(KEY_UPDATE_ETAG, null)
+
+  fun getCachedLatestReleaseJson(): String? = prefs.getString(KEY_UPDATE_CACHED_JSON, null)
+
+  fun saveCachedLatestRelease(etag: String?, rawJson: String?) {
+    prefs.edit().apply {
+      if (!etag.isNullOrBlank()) putString(KEY_UPDATE_ETAG, etag)
+      if (!rawJson.isNullOrBlank()) putString(KEY_UPDATE_CACHED_JSON, rawJson)
+    }.apply()
+  }
+
+  fun getIgnoredUpdateTag(): String? = prefs.getString(KEY_UPDATE_IGNORED_TAG, null)
+
+  fun setIgnoredUpdateTag(tag: String?) {
+    prefs.edit().apply {
+      if (tag.isNullOrBlank()) remove(KEY_UPDATE_IGNORED_TAG) else putString(KEY_UPDATE_IGNORED_TAG, tag)
+    }.apply()
+  }
+
   companion object {
     private const val KEY_THEME = "theme_mode"
     private const val KEY_PALETTE_SEED = "palette_seed"
@@ -247,5 +274,10 @@ class MemePreferences(context: Context) {
     private const val KEY_CACHED_REGISTRY_JSON = "cached_meme_registry_json_v1"
     private const val KEY_CACHED_REGISTRY_TIME = "cached_meme_registry_time_v1"
     private const val KEY_IMPORTED_REMOTE_MAP = "imported_remote_sha_map_v1"
+    private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates_v1"
+    private const val KEY_UPDATE_LAST_CHECK_AT = "update_last_check_at_v1"
+    private const val KEY_UPDATE_ETAG = "update_release_etag_v1"
+    private const val KEY_UPDATE_CACHED_JSON = "update_cached_release_json_v1"
+    private const val KEY_UPDATE_IGNORED_TAG = "update_ignored_tag_v1"
   }
 }

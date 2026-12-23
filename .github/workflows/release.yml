@@ -104,6 +104,11 @@ jobs:
           fi
 
           (cd "$OUT_DIR" && sha256sum "$APK_NAME" > "${APK_NAME}.sha256")
+          APK_SHA256="$(awk '{print $1}' "$OUT_DIR/${APK_NAME}.sha256")"
+          APK_SIZE="$(stat -c%s "$OUT_DIR/$APK_NAME")"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_size=$APK_SIZE" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
           echo "apk_path=$OUT_DIR/$APK_NAME" >> "$GITHUB_OUTPUT"
           echo "sha_path=$OUT_DIR/${APK_NAME}.sha256" >> "$GITHUB_OUTPUT"
 
@@ -115,12 +120,14 @@ jobs:
         id: changelog
         shell: bash
         run: |
+          CHANGELOG_ONLY="${RUNNER_TEMP}/changelog-only.md"
+          python3 scripts/generate_changelog.py --tag "${{ steps.version.outputs.tag }}" --repo "${{ github.repository }}" --output "$CHANGELOG_ONLY"
           BODY_FILE="${RUNNER_TEMP}/release-body.md"
           {
             printf '## MemeVault %s\n\n' "${{ steps.version.outputs.tag }}"
             printf '本地离线中文 OCR + 拼音首字母检索的 Android 二次元表情包宝库（Material 3 Expressive · 120Hz 高刷优化）。\n\n'
             printf '### 本次更新内容\n\n'
-            python3 scripts/generate_changelog.py --tag "${{ steps.version.outputs.tag }}" --repo "${{ github.repository }}"
+            cat "$CHANGELOG_ONLY"
             cat <<'EOF'
 
           ### 核心特性一览
@@ -135,6 +142,7 @@ jobs:
             printf -- '- 校验文件：`MemeVault-%s-release.apk.sha256`\n' "${{ steps.version.outputs.tag }}"
           } > "$BODY_FILE"
           echo "body_path=$BODY_FILE" >> "$GITHUB_OUTPUT"
+          echo "changelog_path=$CHANGELOG_ONLY" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -147,3 +155,57 @@ jobs:
           files: |
             ${{ steps.pkg.outputs.apk_path }}
             ${{ steps.pkg.outputs.sha_path }}
+
+      - name: Publish latest-release.json to CDN mirror branch
+        if: steps.version.outputs.is_prerelease == 'false'
+        continue-on-error: true
+        shell: bash
+        env:
+          REL_TAG: ${{ steps.version.outputs.tag }}
+          REL_VER_NAME: ${{ steps.version.outputs.version_name }}
+          REL_VER_CODE: ${{ steps.version.outputs.version_code }}
+          REL_APK_NAME: ${{ steps.pkg.outputs.apk_name }}
+          REL_APK_SIZE: ${{ steps.pkg.outputs.apk_size }}
+          REL_APK_SHA256: ${{ steps.pkg.outputs.apk_sha256 }}
+          REL_CHANGELOG_PATH: ${{ steps.changelog.outputs.changelog_path }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          META_JSON="${RUNNER_TEMP}/latest-release.json"
+          python3 - <<'PY' > "$META_JSON"
+          import datetime, json, os, pathlib
+
+          repo = os.environ["GH_REPO"]
+          tag = os.environ["REL_TAG"]
+          apk_name = os.environ["REL_APK_NAME"]
+          changelog = pathlib.Path(os.environ["REL_CHANGELOG_PATH"]).read_text(encoding="utf-8").strip()
+          payload = {
+            "tag": tag,
+            "versionName": os.environ["REL_VER_NAME"],
+            "versionCode": int(os.environ["REL_VER_CODE"]),
+            "title": f"MemeVault {tag}",
+            "changelog": changelog,
+            "apkName": apk_name,
+            "apkSizeBytes": int(os.environ["REL_APK_SIZE"]),
+            "sha256": os.environ["REL_APK_SHA256"],
+            "apkDownloadUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk_name}",
+            "sha256Url": f"https://github.com/{repo}/releases/download/{tag}/{apk_name}.sha256",
+            "htmlUrl": f"https://github.com/{repo}/releases/tag/{tag}",
+            "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+          print(json.dumps(payload, ensure_ascii=False, indent=2))
+          PY
+
+          WORK_DIR="${RUNNER_TEMP}/cdn-meta-work"
+          rm -rf "$WORK_DIR"
+          git clone --depth 1 --branch plaza-thumbs-cdn "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" "$WORK_DIR"
+          cp "$META_JSON" "$WORK_DIR/latest-release.json"
+          cd "$WORK_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add latest-release.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): update latest-release.json for ${REL_TAG}"
+            git push origin plaza-thumbs-cdn
+          fi

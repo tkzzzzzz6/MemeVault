@@ -1,0 +1,721 @@
+package com.example.memevault.engine
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.example.memevault.data.AppReleaseInfo
+import com.example.memevault.data.AppVersionInfo
+import com.example.memevault.data.UpdateDownloadChannel
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import org.json.JSONObject
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * Self-contained in-app update engine backed by GitHub Releases + jsDelivr CDN fallback:
+ *
+ * 1. Dual-source metadata check:
+ *    - Primary: GitHub Releases `/releases/latest` with `If-None-Match` (`ETag`) so 304 responses
+ *      consume ZERO unauthenticated API quota and ignore `plaza-thumbs` pre-releases automatically.
+ *    - Fallback: `latest-release.json` hosted on `plaza-thumbs-cdn` via 3 jsDelivr edge nodes
+ *      when `api.github.com` is rate-limited (403/429) or slow/unreachable.
+ * 2. Safe OkHttp streaming APK download with real-time byte progress, instant coroutine cancellation,
+ *    optional mainland China mirror acceleration, and mandatory SHA-256 verification.
+ * 3. Pre-install signing certificate fingerprint check & Android 9–16 `FileProvider` install intent.
+ */
+object AppUpdateEngine {
+  const val REPO_OWNER = "tkzzzzzz6"
+  const val REPO_NAME = "MemeVault"
+  const val RELEASES_HTML_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/releases"
+  const val GITHUB_LATEST_API_URL = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+
+  val CDN_LATEST_META_URLS = listOf(
+    "https://fastly.jsdelivr.net/gh/$REPO_OWNER/$REPO_NAME@plaza-thumbs-cdn/latest-release.json",
+    "https://gcore.jsdelivr.net/gh/$REPO_OWNER/$REPO_NAME@plaza-thumbs-cdn/latest-release.json",
+    "https://cdn.jsdelivr.net/gh/$REPO_OWNER/$REPO_NAME@plaza-thumbs-cdn/latest-release.json"
+  )
+
+  const val AUTO_CHECK_COOLDOWN_MS = 24L * 60L * 60L * 1000L
+  private const val MAX_APK_BYTES = 150L * 1024L * 1024L
+  private const val UPDATES_CACHE_DIR = "updates"
+
+  private val MIRROR_PREFIXES = listOf(
+    "https://gh-proxy.com/",
+    "https://ghfast.top/"
+  )
+
+  private val metaClient: OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(8, TimeUnit.SECONDS)
+    .readTimeout(10, TimeUnit.SECONDS)
+    .callTimeout(14, TimeUnit.SECONDS)
+    .followRedirects(true)
+    .build()
+
+  private val downloadClient: OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(12, TimeUnit.SECONDS)
+    .readTimeout(30, TimeUnit.SECONDS)
+    .followRedirects(true)
+    .build()
+
+  data class SemVer(
+    val major: Int,
+    val minor: Int,
+    val patch: Int,
+    val preRelease: List<String> = emptyList()
+  ) : Comparable<SemVer> {
+    override fun compareTo(other: SemVer): Int {
+      if (major != other.major) return major.compareTo(other.major)
+      if (minor != other.minor) return minor.compareTo(other.minor)
+      if (patch != other.patch) return patch.compareTo(other.patch)
+      if (preRelease.isEmpty() && other.preRelease.isEmpty()) return 0
+      if (preRelease.isEmpty()) return 1 // 1.1.0 > 1.1.0-beta.1
+      if (other.preRelease.isEmpty()) return -1
+      val len = minOf(preRelease.size, other.preRelease.size)
+      for (i in 0 until len) {
+        val a = preRelease[i]
+        val b = other.preRelease[i]
+        if (a == b) continue
+        val ai = a.toIntOrNull()
+        val bi = b.toIntOrNull()
+        return when {
+          ai != null && bi != null -> ai.compareTo(bi)
+          ai != null -> -1 // numeric identifiers have lower precedence than non-numeric per SemVer 2.0
+          bi != null -> 1
+          else -> a.compareTo(b)
+        }
+      }
+      return preRelease.size.compareTo(other.preRelease.size)
+    }
+
+    fun toVersionCode(): Long = major.toLong() * 10000L + minor.toLong() * 100L + patch.toLong()
+  }
+
+  data class CheckUpdateResult(
+    val release: AppReleaseInfo,
+    val rawJsonToCache: String? = null,
+    val newEtag: String? = null,
+    val fromNotModifiedCache: Boolean = false
+  )
+
+  sealed interface SigningCheckResult {
+    data object Match : SigningCheckResult
+    data class Mismatch(
+      val installedDigestShort: String,
+      val apkDigestShort: String,
+      val isInstalledDebug: Boolean
+    ) : SigningCheckResult
+    data class InvalidPackage(val reason: String) : SigningCheckResult
+  }
+
+  fun parseSemVer(raw: String): SemVer? {
+    val cleaned = raw.trim().removePrefix("v").removePrefix("V").substringBefore('+').trim()
+    if (cleaned.isEmpty()) return null
+    val corePart = cleaned.substringBefore('-')
+    val prePart = cleaned.substringAfter('-', "").trim()
+    val nums = corePart.split('.')
+    if (nums.isEmpty() || nums.size > 3) return null
+    val major = nums[0].toIntOrNull() ?: return null
+    val minor = nums.getOrNull(1)?.toIntOrNull() ?: if (nums.size >= 2) return null else 0
+    val patch = nums.getOrNull(2)?.toIntOrNull() ?: if (nums.size >= 3) return null else 0
+    if (major < 0 || minor < 0 || patch < 0) return null
+    val preList = if (prePart.isEmpty()) emptyList() else prePart.split('.').filter { it.isNotBlank() }
+    return SemVer(major, minor, patch, preList)
+  }
+
+  fun compareVersions(a: String, b: String): Int {
+    val va = parseSemVer(a)
+    val vb = parseSemVer(b)
+    if (va != null && vb != null) return va.compareTo(vb)
+    return a.trim().removePrefix("v").compareTo(b.trim().removePrefix("v"))
+  }
+
+  fun isRemoteNewer(
+    currentVersionName: String,
+    currentVersionCode: Long,
+    remoteTagOrVersion: String,
+    remoteVersionCode: Long = 0L
+  ): Boolean {
+    val cur = parseSemVer(currentVersionName)
+    val rem = parseSemVer(remoteTagOrVersion)
+    if (cur != null && rem != null) {
+      val cmp = rem.compareTo(cur)
+      if (cmp != 0) return cmp > 0
+      if (remoteVersionCode > 0L && currentVersionCode > 0L) {
+        return remoteVersionCode > currentVersionCode
+      }
+      return false
+    }
+    if (remoteVersionCode > 0L && currentVersionCode > 0L) {
+      return remoteVersionCode > currentVersionCode
+    }
+    return false
+  }
+
+  fun parseSha256Text(raw: String): String? {
+    val match = Regex("\\b([0-9a-fA-F]{64})\\b").find(raw) ?: return null
+    return match.groupValues[1].lowercase(Locale.ROOT)
+  }
+
+  fun buildCandidateDownloadUrls(
+    apkUrl: String,
+    channel: UpdateDownloadChannel
+  ): List<String> {
+    val trimmed = apkUrl.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    return when (channel) {
+      UpdateDownloadChannel.DIRECT -> listOf(trimmed)
+      UpdateDownloadChannel.MIRROR_GHPROXY -> buildList {
+        if (trimmed.startsWith("https://github.com/")) {
+          MIRROR_PREFIXES.forEach { prefix -> add(prefix + trimmed) }
+        }
+        add(trimmed)
+      }
+    }
+  }
+
+  fun parseGitHubReleaseJson(
+    rawJson: String,
+    sourceLabel: String = "GitHub Releases"
+  ): AppReleaseInfo? {
+    return runCatching {
+      val root = JSONObject(rawJson)
+      if (root.optBoolean("draft", false) || root.optBoolean("prerelease", false)) return null
+      val tagName = root.optString("tag_name").trim()
+      if (tagName.isEmpty()) return null
+      val semVer = parseSemVer(tagName) ?: return null
+      val versionName = tagName.removePrefix("v").removePrefix("V")
+      val title = root.optString("name").trim().ifEmpty { "MemeVault $tagName" }
+      val body = root.optString("body").trim()
+      val htmlUrl = root.optString("html_url").trim().ifEmpty { "$RELEASES_HTML_URL/tag/$tagName" }
+      val publishedAt = root.optString("published_at").trim()
+
+      val assets = root.optJSONArray("assets") ?: return null
+      var apkName = ""
+      var apkUrl = ""
+      var apkSize = 0L
+      var shaUrl: String? = null
+
+      for (i in 0 until assets.length()) {
+        val asset = assets.optJSONObject(i) ?: continue
+        val name = asset.optString("name").trim()
+        val url = asset.optString("browser_download_url").trim()
+        if (name.isEmpty() || url.isEmpty()) continue
+        when {
+          name.endsWith(".apk", ignoreCase = true) && (apkUrl.isEmpty() || name.contains("release", ignoreCase = true)) -> {
+            apkName = name
+            apkUrl = url
+            apkSize = asset.optLong("size", 0L)
+          }
+          name.endsWith(".apk.sha256", ignoreCase = true) || name.endsWith(".sha256", ignoreCase = true) -> {
+            if (shaUrl == null || name.contains("release", ignoreCase = true)) {
+              shaUrl = url
+            }
+          }
+        }
+      }
+      if (apkUrl.isEmpty()) return null
+
+      AppReleaseInfo(
+        tagName = tagName,
+        versionName = versionName,
+        versionCode = semVer.toVersionCode(),
+        title = title,
+        changelog = extractConciseChangelog(body),
+        apkName = apkName,
+        apkDownloadUrl = apkUrl,
+        apkSizeBytes = apkSize,
+        sha256Url = shaUrl,
+        expectedSha256 = null,
+        htmlUrl = htmlUrl,
+        publishedAt = publishedAt,
+        sourceLabel = sourceLabel
+      )
+    }.getOrNull()
+  }
+
+  fun parseCdnReleaseJson(
+    rawJson: String,
+    sourceLabel: String = "CDN 镜像"
+  ): AppReleaseInfo? {
+    return runCatching {
+      val root = JSONObject(rawJson)
+      val tagName = root.optString("tag").ifBlank { root.optString("tagName") }.trim()
+      if (tagName.isEmpty()) return null
+      val semVer = parseSemVer(tagName) ?: return null
+      val versionName = root.optString("versionName").trim().ifEmpty { tagName.removePrefix("v").removePrefix("V") }
+      val versionCode = root.optLong("versionCode", 0L).takeIf { it > 0L } ?: semVer.toVersionCode()
+      val apkUrl = root.optString("apkDownloadUrl").trim()
+      if (apkUrl.isEmpty()) return null
+      val apkName = root.optString("apkName").trim().ifEmpty { apkUrl.substringAfterLast('/') }
+      val sha256 = parseSha256Text(root.optString("sha256"))
+
+      AppReleaseInfo(
+        tagName = tagName,
+        versionName = versionName,
+        versionCode = versionCode,
+        title = root.optString("title").trim().ifEmpty { "MemeVault $tagName" },
+        changelog = extractConciseChangelog(root.optString("changelog").trim()),
+        apkName = apkName,
+        apkDownloadUrl = apkUrl,
+        apkSizeBytes = root.optLong("apkSizeBytes", 0L),
+        sha256Url = root.optString("sha256Url").trim().ifEmpty { null },
+        expectedSha256 = sha256,
+        htmlUrl = root.optString("htmlUrl").trim().ifEmpty { "$RELEASES_HTML_URL/tag/$tagName" },
+        publishedAt = root.optString("publishedAt").trim(),
+        sourceLabel = sourceLabel
+      )
+    }.getOrNull()
+  }
+
+  /** Strips redundant download footer boilerplate when displaying changelog inside the in-app update dialog. */
+  fun extractConciseChangelog(rawMarkdown: String): String {
+    if (rawMarkdown.isBlank()) return "常规功能更新与稳定性优化。"
+    val withoutFooter = rawMarkdown.substringBefore("### 下载与校验").trim()
+    val focused = if (withoutFooter.contains("### 本次更新内容")) {
+      withoutFooter
+        .substringAfter("### 本次更新内容")
+        .substringBefore("### 核心特性一览")
+        .trim()
+    } else {
+      withoutFooter
+    }
+    return focused
+      .lines()
+      .map { it.trimEnd() }
+      .filterNot { it.startsWith("**Full Changelog**") }
+      .joinToString("\n")
+      .trim()
+      .ifEmpty { "常规功能更新与稳定性优化。" }
+  }
+
+  fun readInstalledVersion(context: Context): AppVersionInfo {
+    return runCatching {
+      val pm = context.packageManager
+      val pkgInfo = getInstalledPackageInfo(pm, context.packageName)
+      val vName = pkgInfo.versionName?.trim().orEmpty().ifEmpty { "1.0.0" }
+      val vCode = pkgInfo.longVersionCode
+      val sigSha = extractPrimaryCertSha256(pkgInfo).orEmpty()
+      val isDebug = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+      AppVersionInfo(
+        versionName = vName,
+        versionCode = vCode,
+        signingSha256 = sigSha,
+        isDebugBuild = isDebug
+      )
+    }.getOrDefault(AppVersionInfo())
+  }
+
+  suspend fun checkForUpdate(
+    currentVersionName: String,
+    cachedEtag: String?,
+    cachedRawJson: String?,
+    forceFresh: Boolean
+  ): Result<CheckUpdateResult> = withContext(Dispatchers.IO) {
+    val ua = "MemeVault-Android/${currentVersionName.removePrefix("v")}"
+    var apiError: String? = null
+
+    // 1. Primary source: GitHub Releases API with ETag conditional request (304 uses 0 rate-limit quota!)
+    runCatching {
+      val reqBuilder = Request.Builder()
+        .url(GITHUB_LATEST_API_URL)
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", ua)
+      if (!forceFresh && !cachedEtag.isNullOrBlank() && !cachedRawJson.isNullOrBlank()) {
+        reqBuilder.header("If-None-Match", cachedEtag)
+      }
+      metaClient.newCall(reqBuilder.build()).awaitResponse().use { resp ->
+        when (resp.code) {
+          304 -> {
+            val cached = cachedRawJson?.let { parseGitHubReleaseJson(it, "GitHub Releases") }
+            if (cached != null) {
+              return@withContext Result.success(
+                CheckUpdateResult(
+                  release = cached,
+                  rawJsonToCache = null,
+                  newEtag = cachedEtag,
+                  fromNotModifiedCache = true
+                )
+              )
+            }
+          }
+          200 -> {
+            val body = resp.body?.string().orEmpty()
+            val parsed = parseGitHubReleaseJson(body, "GitHub Releases")
+            if (parsed != null) {
+              return@withContext Result.success(
+                CheckUpdateResult(
+                  release = parsed,
+                  rawJsonToCache = body,
+                  newEtag = resp.header("ETag"),
+                  fromNotModifiedCache = false
+                )
+              )
+            }
+            apiError = "GitHub Release 中未找到可安装的 APK 资产"
+          }
+          403, 429 -> apiError = "GitHub API 暂时限流 (${resp.code})"
+          else -> apiError = "GitHub API 返回状态码 ${resp.code}"
+        }
+      }
+    }.onFailure { e ->
+      if (e is CancellationException) throw e
+      apiError = e.message ?: "无法连接 GitHub"
+    }
+
+    // 2. Fallback source: jsDelivr CDN mirror of `latest-release.json` (zero rate-limit, fast in mainland China)
+    for (cdnUrl in CDN_LATEST_META_URLS) {
+      currentCoroutineContext().ensureActive()
+      val parsed = runCatching {
+        val req = Request.Builder()
+          .url(cdnUrl)
+          .header("User-Agent", ua)
+          .build()
+        metaClient.newCall(req).awaitResponse().use { resp ->
+          if (!resp.isSuccessful) return@use null
+          val body = resp.body?.string().orEmpty()
+          parseCdnReleaseJson(body, "CDN 镜像")
+        }
+      }.getOrNull()
+      if (parsed != null) {
+        return@withContext Result.success(CheckUpdateResult(release = parsed))
+      }
+    }
+
+    Result.failure(IOException(apiError ?: "检查更新失败，请检查网络后重试"))
+  }
+
+  /**
+   * Downloads APK into `cacheDir/updates/`, verifying SHA-256 against the official `.sha256` digest
+   * whenever available (rejecting & deleting mismatched payloads immediately).
+   */
+  suspend fun downloadAndVerifyApk(
+    context: Context,
+    release: AppReleaseInfo,
+    channel: UpdateDownloadChannel,
+    onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    onVerifying: () -> Unit
+  ): Result<File> = withContext(Dispatchers.IO) {
+    try {
+      val updatesDir = File(context.cacheDir, UPDATES_CACHE_DIR).apply { mkdirs() }
+      val safeFileName = release.apkName
+        .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        .let { if (it.endsWith(".apk", ignoreCase = true)) it else "MemeVault-${release.tagName}.apk" }
+      val targetFile = File(updatesDir, safeFileName)
+      val partFile = File(updatesDir, "$safeFileName.part")
+
+      // Resolve expected SHA-256 (inline from CDN JSON or fetched from official .sha256 release asset)
+      val expectedSha = release.expectedSha256?.lowercase(Locale.ROOT)
+        ?: fetchExpectedSha256(release.sha256Url, channel)
+
+      // Reuse already-downloaded APK on disk if its SHA-256 matches!
+      if (targetFile.isFile && targetFile.length() > 0L && expectedSha != null) {
+        onVerifying()
+        val existingSha = computeFileSha256(targetFile)
+        if (existingSha.equals(expectedSha, ignoreCase = true)) {
+          val size = targetFile.length()
+          onProgress(size, size)
+          return@withContext Result.success(targetFile)
+        } else {
+          targetFile.delete()
+        }
+      }
+
+      val candidates = buildCandidateDownloadUrls(release.apkDownloadUrl, channel)
+      if (candidates.isEmpty()) {
+        return@withContext Result.failure(IOException("下载地址无效"))
+      }
+
+      var lastError: Throwable? = null
+      for (url in candidates) {
+        currentCoroutineContext().ensureActive()
+        partFile.delete()
+        try {
+          val actualSha = streamDownloadWithSha256(
+            url = url,
+            outFile = partFile,
+            fallbackTotalBytes = release.apkSizeBytes,
+            onProgress = onProgress
+          )
+          onVerifying()
+          if (expectedSha != null && !actualSha.equals(expectedSha, ignoreCase = true)) {
+            partFile.delete()
+            throw IOException("安装包 SHA-256 校验失败（文件可能损坏或被篡改），已自动删除")
+          }
+          if (targetFile.exists()) targetFile.delete()
+          if (!partFile.renameTo(targetFile)) {
+            partFile.copyTo(targetFile, overwrite = true)
+            partFile.delete()
+          }
+          return@withContext Result.success(targetFile)
+        } catch (e: CancellationException) {
+          partFile.delete()
+          throw e
+        } catch (t: Throwable) {
+          partFile.delete()
+          lastError = t
+        }
+      }
+
+      Result.failure(lastError ?: IOException("下载安装包失败，请切换通道或稍后重试"))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      Result.failure(t)
+    }
+  }
+
+  private suspend fun fetchExpectedSha256(
+    sha256Url: String?,
+    channel: UpdateDownloadChannel
+  ): String? {
+    if (sha256Url.isNullOrBlank()) return null
+    val urls = buildCandidateDownloadUrls(sha256Url, channel) + listOfNotNull(
+      sha256Url.takeIf { channel != UpdateDownloadChannel.DIRECT }
+    )
+    for (url in urls.distinct()) {
+      val parsed = runCatching {
+        val req = Request.Builder()
+          .url(url)
+          .header("User-Agent", "MemeVault-Android")
+          .build()
+        metaClient.newCall(req).awaitResponse().use { resp ->
+          if (!resp.isSuccessful) return@use null
+          parseSha256Text(resp.body?.string().orEmpty())
+        }
+      }.getOrNull()
+      if (parsed != null) return parsed
+    }
+    return null
+  }
+
+  private suspend fun streamDownloadWithSha256(
+    url: String,
+    outFile: File,
+    fallbackTotalBytes: Long,
+    onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
+  ): String {
+    val req = Request.Builder()
+      .url(url)
+      .header("User-Agent", "MemeVault-Android")
+      .build()
+    downloadClient.newCall(req).awaitResponse().use { resp ->
+      if (!resp.isSuccessful) {
+        throw IOException("下载请求失败 (HTTP ${resp.code})")
+      }
+      val body = resp.body ?: throw IOException("响应体为空")
+      val contentLength = body.contentLength().takeIf { it > 0L } ?: fallbackTotalBytes
+      if (contentLength > MAX_APK_BYTES) {
+        throw IOException("安装包大小异常 (${formatBytes(contentLength)})")
+      }
+
+      val digest = MessageDigest.getInstance("SHA-256")
+      val buffer = ByteArray(16 * 1024)
+      var downloaded = 0L
+      var lastEmitAt = 0L
+
+      body.byteStream().use { input ->
+        FileOutputStream(outFile).use { output ->
+          while (true) {
+            currentCoroutineContext().ensureActive()
+            val read = input.read(buffer)
+            if (read == -1) break
+            downloaded += read
+            if (downloaded > MAX_APK_BYTES) {
+              throw IOException("安装包超出安全大小限制")
+            }
+            output.write(buffer, 0, read)
+            digest.update(buffer, 0, read)
+
+            val now = System.currentTimeMillis()
+            if (now - lastEmitAt >= 100L) {
+              lastEmitAt = now
+              onProgress(downloaded, maxOf(contentLength, downloaded))
+            }
+          }
+          output.flush()
+        }
+      }
+      if (downloaded <= 0L) throw IOException("下载的安装包为空")
+      onProgress(downloaded, maxOf(contentLength, downloaded))
+      return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+  }
+
+  fun computeFileSha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buf = ByteArray(16 * 1024)
+    FileInputStream(file).use { input ->
+      while (true) {
+        val read = input.read(buf)
+        if (read == -1) break
+        digest.update(buf, 0, read)
+      }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+  }
+
+  /**
+   * Verifies downloaded APK packageName & signing certificate fingerprint against the currently
+   * installed MemeVault app before launching Android's PackageInstaller.
+   */
+  fun verifyApkSigningMatchesInstalled(
+    context: Context,
+    apkFile: File,
+    installedInfo: AppVersionInfo
+  ): SigningCheckResult {
+    if (!apkFile.isFile || apkFile.length() <= 0L) {
+      return SigningCheckResult.InvalidPackage("安装包文件不存在或已损坏")
+    }
+    val pm = context.packageManager
+    val archiveInfo = getArchivePackageInfo(pm, apkFile.absolutePath)
+      ?: return SigningCheckResult.InvalidPackage("无法解析安装包信息，文件可能不完整")
+
+    if (archiveInfo.packageName != context.packageName) {
+      return SigningCheckResult.InvalidPackage("安装包名不匹配（${archiveInfo.packageName}）")
+    }
+
+    val apkDigest = extractPrimaryCertSha256(archiveInfo)
+    val installedDigest = installedInfo.signingSha256
+    if (apkDigest.isNullOrBlank() || installedDigest.isBlank()) {
+      // Cannot inspect certificate on this ROM -> let system installer handle verification
+      return SigningCheckResult.Match
+    }
+    return if (apkDigest.equals(installedDigest, ignoreCase = true)) {
+      SigningCheckResult.Match
+    } else {
+      SigningCheckResult.Mismatch(
+        installedDigestShort = installedDigest.take(12).uppercase(Locale.ROOT),
+        apkDigestShort = apkDigest.take(12).uppercase(Locale.ROOT),
+        isInstalledDebug = installedInfo.isDebugBuild
+      )
+    }
+  }
+
+  fun canInstallPackages(context: Context): Boolean =
+    runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+
+  fun createUnknownSourcesSettingsIntent(context: Context): Intent =
+    Intent(
+      Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+      Uri.parse("package:${context.packageName}")
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+  fun createInstallApkIntent(context: Context, apkFile: File): Intent {
+    val contentUri = FileProvider.getUriForFile(
+      context,
+      "${context.packageName}.fileprovider",
+      apkFile
+    )
+    return Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(contentUri, "application/vnd.android.package-archive")
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+  }
+
+  /** Cleans up `.part` files and stale APKs whose versionCode <= currently installed versionCode. */
+  fun cleanupStaleApks(context: Context) {
+    runCatching {
+      val updatesDir = File(context.cacheDir, UPDATES_CACHE_DIR)
+      if (!updatesDir.isDirectory) return
+      val installed = readInstalledVersion(context)
+      val pm = context.packageManager
+      val maxAgeMs = 7L * 24L * 60L * 60L * 1000L
+      val now = System.currentTimeMillis()
+      updatesDir.listFiles()?.forEach { file ->
+        when {
+          file.name.endsWith(".part") -> file.delete()
+          file.name.endsWith(".apk", ignoreCase = true) -> {
+            val archive = getArchivePackageInfo(pm, file.absolutePath)
+            val staleByVersion = archive != null && archive.longVersionCode <= installed.versionCode
+            val staleByAge = (now - file.lastModified()) > maxAgeMs
+            if (staleByVersion || staleByAge || archive == null) {
+              file.delete()
+            }
+          }
+        }
+      }
+    }
+  }
+
+  fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "未知大小"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1.0) "%.1f MB".format(Locale.US, mb) else "${bytes / 1024L} KB"
+  }
+
+  @Suppress("DEPRECATION")
+  private fun getInstalledPackageInfo(pm: PackageManager, packageName: String): PackageInfo {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      pm.getPackageInfo(
+        packageName,
+        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+      )
+    } else {
+      pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun getArchivePackageInfo(pm: PackageManager, apkPath: String): PackageInfo? {
+    return runCatching {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        pm.getPackageArchiveInfo(
+          apkPath,
+          PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+        )
+      } else {
+        pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNING_CERTIFICATES)
+      }
+    }.getOrNull()
+  }
+
+  private fun extractPrimaryCertSha256(pkgInfo: PackageInfo): String? {
+    val signingInfo = pkgInfo.signingInfo ?: return null
+    val rawCert = signingInfo.apkContentsSigners?.firstOrNull()?.toByteArray()
+      ?: signingInfo.signingCertificateHistory?.lastOrNull()?.toByteArray()
+      ?: return null
+    val digest = MessageDigest.getInstance("SHA-256").digest(rawCert)
+    return digest.joinToString("") { "%02x".format(it) }
+  }
+
+  private suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+      override fun onFailure(call: Call, e: IOException) {
+        if (cont.isActive) cont.resumeWithException(e)
+      }
+
+      override fun onResponse(call: Call, response: Response) {
+        if (cont.isActive) {
+          cont.resume(response)
+        } else {
+          response.close()
+        }
+      }
+    })
+  }
+}

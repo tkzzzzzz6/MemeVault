@@ -315,6 +315,67 @@ data class OcrProgress(
   val total: Int = 0
 )
 
+data class AppVersionInfo(
+  val versionName: String = "1.0.0",
+  val versionCode: Long = 10000L,
+  val signingSha256: String = "",
+  val isDebugBuild: Boolean = false
+) {
+  val displayVersion: String get() = "v${versionName.removePrefix("v")}"
+}
+
+data class AppReleaseInfo(
+  val tagName: String,
+  val versionName: String,
+  val versionCode: Long = 0L,
+  val title: String,
+  val changelog: String,
+  val apkName: String,
+  val apkDownloadUrl: String,
+  val apkSizeBytes: Long = 0L,
+  val sha256Url: String? = null,
+  val expectedSha256: String? = null,
+  val htmlUrl: String,
+  val publishedAt: String = "",
+  val sourceLabel: String = "GitHub Releases"
+)
+
+enum class UpdateDownloadChannel(val label: String) {
+  DIRECT("GitHub 直连"),
+  MIRROR_GHPROXY("国内镜像加速")
+}
+
+enum class UpdatePhase {
+  IDLE,
+  CHECKING,
+  UP_TO_DATE,
+  UPDATE_AVAILABLE,
+  DOWNLOADING,
+  VERIFYING,
+  READY_TO_INSTALL,
+  NEEDS_INSTALL_PERMISSION,
+  SIGNING_MISMATCH,
+  ERROR
+}
+
+data class AppUpdateState(
+  val currentVersion: AppVersionInfo = AppVersionInfo(),
+  val phase: UpdatePhase = UpdatePhase.IDLE,
+  val latestRelease: AppReleaseInfo? = null,
+  val hasNewerRelease: Boolean = false,
+  val downloadedApkPath: String? = null,
+  val downloadedBytes: Long = 0L,
+  val totalBytes: Long = 0L,
+  val downloadChannel: UpdateDownloadChannel = UpdateDownloadChannel.DIRECT,
+  val lastCheckedAt: Long = 0L,
+  val statusDetail: String? = null,
+  val errorMessage: String? = null,
+  val showDialog: Boolean = false
+) {
+  val progressFraction: Float
+    get() = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
 data class AppSettings(
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val paletteSeed: M3PaletteSeed = M3PaletteSeed.DYNAMIC,
@@ -324,5 +385,6 @@ data class AppSettings(
   val longPressDragToChat: Boolean = false,
   val convertStaticToRealGif: Boolean = false,
   val animateGridGifs: Boolean = true,
-  val similarityThreshold: Int = 8
+  val similarityThreshold: Int = 8,
+  val autoCheckUpdates: Boolean = true
 )
