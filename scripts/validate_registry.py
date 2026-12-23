@@ -157,6 +157,46 @@ def validate_schema(data: Any) -> tuple[list[dict[str, Any]], list[str]]:
     return packs, errors
 
 
+def fetch_tree_images(owner: str, repo: str, subpath: str, branch: str, token: str | None) -> list[dict[str, Any]]:
+    """Lists all sticker blobs under subpath in 1 single GitHub Recursive Tree API call."""
+    ref = urllib.parse.quote(branch or "main", safe="")
+    url = f"https://api.github.com/repos/{owner}/{repo}/git/trees/{ref}?recursive=1"
+    data = github_get_json(url, token)
+    if not isinstance(data, dict) or not isinstance(data.get("tree"), list):
+        raise ValueError("Unexpected GitHub Git Trees response")
+    if data.get("truncated"):
+        raise ValueError("Git tree truncated; fallback to directory API")
+
+    clean_sub = subpath.strip("/")
+    prefix = f"{clean_sub}/" if clean_sub else ""
+    out: list[dict[str, Any]] = []
+    for item in data["tree"]:
+        if item.get("type") != "blob":
+            continue
+        full_path = str(item.get("path", "")).lstrip("/")
+        if prefix and not full_path.startswith(prefix):
+            continue
+        rel = full_path[len(prefix):] if prefix else full_path
+        segs = [s for s in rel.split("/") if s]
+        if not segs or len(segs) > 3:
+            continue
+        if any(s.startswith(".") for s in segs):
+            continue
+        if len(segs) > 1 and any(s.lower() in SKIPPED_DIRS for s in segs[:-1]):
+            continue
+        name = segs[-1]
+        lower = name.lower()
+        ext = lower.rsplit(".", 1)[-1] if "." in lower else ""
+        if ext in IMAGE_EXTS and not lower.startswith("_") and lower not in SKIPPED_FILENAMES:
+            out.append({
+                "type": "file",
+                "name": name,
+                "path": full_path,
+                "size": int(item.get("size", 0)),
+            })
+    return out
+
+
 def audit_remote_pack(pack: dict[str, Any], token: str | None) -> RemoteAudit:
     pid = pack["id"]
     owner = pack["owner"].strip()
@@ -172,45 +212,47 @@ def audit_remote_pack(pack: dict[str, Any], token: str | None) -> RemoteAudit:
         license_text=pack.get("license", ""),
     )
 
-    try:
-        top_entries = fetch_dir_entries(owner, repo, subpath, branch, token)
-    except urllib.error.HTTPError as e:
-        audit.errors.append(f"GitHub API HTTP {e.code} when reading {owner}/{repo}/{subpath}@{branch}")
-        return audit
-    except Exception as e:
-        audit.errors.append(f"Failed to read {owner}/{repo}/{subpath}: {e}")
-        return audit
-
     image_entries: list[dict[str, Any]] = []
-    subdirs: list[str] = []
+    try:
+        image_entries = fetch_tree_images(owner, repo, subpath, branch, token)
+    except Exception:
+        # Fallback to directory Contents API (supports repos with truncated git trees)
+        try:
+            top_entries = fetch_dir_entries(owner, repo, subpath, branch, token)
+        except urllib.error.HTTPError as e:
+            audit.errors.append(f"GitHub API HTTP {e.code} when reading {owner}/{repo}/{subpath}@{branch}")
+            return audit
+        except Exception as e:
+            audit.errors.append(f"Failed to read {owner}/{repo}/{subpath}: {e}")
+            return audit
 
-    for entry in top_entries:
-        etype = entry.get("type")
-        name = str(entry.get("name", ""))
-        lower = name.lower()
-        if etype == "file":
-            ext = lower.rsplit(".", 1)[-1] if "." in lower else ""
-            if ext in IMAGE_EXTS and not lower.startswith("_") and lower not in SKIPPED_FILENAMES:
-                image_entries.append(entry)
-        elif etype == "dir" and not name.startswith(".") and lower not in SKIPPED_DIRS:
-            subdirs.append(str(entry.get("path", "")))
-
-    # Recurse 1 level into category subfolders (matching Android client behavior)
-    if subdirs and len(image_entries) < 20:
-        for dpath in subdirs[:24]:
-            try:
-                nested = fetch_dir_entries(owner, repo, dpath, branch, token)
-            except Exception as e:
-                audit.warnings.append(f"Skipped subfolder `{dpath}`: {e}")
-                continue
-            for entry in nested:
-                if entry.get("type") != "file":
-                    continue
-                name = str(entry.get("name", ""))
-                lower = name.lower()
+        subdirs: list[str] = []
+        for entry in top_entries:
+            etype = entry.get("type")
+            name = str(entry.get("name", ""))
+            lower = name.lower()
+            if etype == "file":
                 ext = lower.rsplit(".", 1)[-1] if "." in lower else ""
                 if ext in IMAGE_EXTS and not lower.startswith("_") and lower not in SKIPPED_FILENAMES:
                     image_entries.append(entry)
+            elif etype == "dir" and not name.startswith(".") and lower not in SKIPPED_DIRS:
+                subdirs.append(str(entry.get("path", "")))
+
+        if subdirs and len(image_entries) < 20:
+            for dpath in subdirs[:40]:
+                try:
+                    nested = fetch_dir_entries(owner, repo, dpath, branch, token)
+                except Exception as e:
+                    audit.warnings.append(f"Skipped subfolder `{dpath}`: {e}")
+                    continue
+                for entry in nested:
+                    if entry.get("type") != "file":
+                        continue
+                    name = str(entry.get("name", ""))
+                    lower = name.lower()
+                    ext = lower.rsplit(".", 1)[-1] if "." in lower else ""
+                    if ext in IMAGE_EXTS and not lower.startswith("_") and lower not in SKIPPED_FILENAMES:
+                        image_entries.append(entry)
 
     if not image_entries:
         audit.errors.append("No valid PNG/GIF/WebP/JPG sticker images found in target directory")
