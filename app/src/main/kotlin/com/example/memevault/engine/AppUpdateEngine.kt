@@ -51,6 +51,9 @@ object AppUpdateEngine {
   const val REPO_NAME = "MemeVault"
   const val RELEASES_HTML_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/releases"
   const val GITHUB_LATEST_API_URL = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+  const val GITHUB_LATEST_REDIRECT_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
+  const val RAW_LATEST_META_URL =
+    "https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/plaza-thumbs-cdn/latest-release.json"
 
   val CDN_LATEST_META_URLS = listOf(
     "https://fastly.jsdelivr.net/gh/$REPO_OWNER/$REPO_NAME@plaza-thumbs-cdn/latest-release.json",
@@ -385,7 +388,22 @@ object AppUpdateEngine {
       apiError = e.message ?: "无法连接 GitHub"
     }
 
-    // 2. Fallback source: jsDelivr CDN mirror of `latest-release.json` (zero rate-limit, fast in mainland China)
+    // 2. Fallback source A: Raw GitHub `latest-release.json` (zero API rate-limit, near real-time)
+    runCatching {
+      currentCoroutineContext().ensureActive()
+      val req = Request.Builder()
+        .url(RAW_LATEST_META_URL)
+        .header("User-Agent", ua)
+        .build()
+      metaClient.newCall(req).awaitResponse().use { resp ->
+        if (!resp.isSuccessful) return@use null
+        parseCdnReleaseJson(resp.body?.string().orEmpty(), "GitHub Raw")
+      }
+    }.getOrNull()?.let { parsed ->
+      return@withContext Result.success(CheckUpdateResult(release = parsed))
+    }
+
+    // 3. Fallback source B: jsDelivr CDN mirror of `latest-release.json` (zero rate-limit, fast in mainland China)
     for (cdnUrl in CDN_LATEST_META_URLS) {
       currentCoroutineContext().ensureActive()
       val parsed = runCatching {
@@ -404,7 +422,61 @@ object AppUpdateEngine {
       }
     }
 
+    // 4. Fallback source C: `github.com/.../releases/latest` 302 redirect (zero API quota, works even without latest-release.json!)
+    fetchLatestViaWebRedirect(ua)?.let { parsed ->
+      return@withContext Result.success(CheckUpdateResult(release = parsed))
+    }
+
     Result.failure(IOException(apiError ?: "检查更新失败，请检查网络后重试"))
+  }
+
+  fun parseReleaseTagFromRedirectUrl(finalUrl: String): String? {
+    val idx = finalUrl.indexOf("/releases/tag/")
+    if (idx < 0) return null
+    val tag = finalUrl.substring(idx + "/releases/tag/".length)
+      .substringBefore('?')
+      .substringBefore('#')
+      .trim('/')
+    return tag.takeIf { parseSemVer(it) != null }
+  }
+
+  private suspend fun fetchLatestViaWebRedirect(userAgent: String): AppReleaseInfo? {
+    return runCatching {
+      val req = Request.Builder()
+        .url(GITHUB_LATEST_REDIRECT_URL)
+        .head()
+        .header("User-Agent", userAgent)
+        .build()
+      metaClient.newCall(req).awaitResponse().use { resp ->
+        val finalUrl = resp.request.url.toString()
+        val tag = parseReleaseTagFromRedirectUrl(finalUrl) ?: return@use null
+        val semVer = parseSemVer(tag) ?: return@use null
+        val apkName = "MemeVault-$tag-release.apk"
+        val apkUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$tag/$apkName"
+        val shaUrl = "$apkUrl.sha256"
+        val apkSize = runCatching {
+          val headApk = Request.Builder().url(apkUrl).head().header("User-Agent", userAgent).build()
+          metaClient.newCall(headApk).awaitResponse().use { r ->
+            if (r.isSuccessful) r.header("Content-Length")?.toLongOrNull() ?: 0L else 0L
+          }
+        }.getOrDefault(0L)
+        AppReleaseInfo(
+          tagName = tag,
+          versionName = tag.removePrefix("v").removePrefix("V"),
+          versionCode = semVer.toVersionCode(),
+          title = "MemeVault $tag",
+          changelog = "检测到 GitHub 最新正式版 $tag（当前通过网页通道获取，点击「浏览器」可查看完整图文说明）。",
+          apkName = apkName,
+          apkDownloadUrl = apkUrl,
+          apkSizeBytes = apkSize,
+          sha256Url = shaUrl,
+          expectedSha256 = null,
+          htmlUrl = "$RELEASES_HTML_URL/tag/$tag",
+          publishedAt = "",
+          sourceLabel = "GitHub Releases"
+        )
+      }
+    }.getOrNull()
   }
 
   /**

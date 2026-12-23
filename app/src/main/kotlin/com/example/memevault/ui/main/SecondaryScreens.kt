@@ -799,6 +799,8 @@ fun SettingsScreen(
             }
             updateState.hasNewerRelease && updateState.latestRelease != null ->
               "发现新版本 ${updateState.latestRelease.tagName}（${AppUpdateEngine.formatBytes(updateState.latestRelease.apkSizeBytes)}），点击查看更新日志并升级"
+            updateState.phase == UpdatePhase.ERROR && !updateState.errorMessage.isNullOrBlank() ->
+              "上次检查失败：${updateState.errorMessage}（点此重试）"
             updateState.lastCheckedAt > 0L -> {
               val fmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
               "当前已是最新版 · 上次检查 ${fmt.format(Date(updateState.lastCheckedAt))}"

@@ -142,4 +142,22 @@ class AppUpdateEngineTest {
     assertTrue(mirror.first().endsWith(url))
     assertEquals(url, mirror.last())
   }
+
+  @Test
+  fun webRedirectUrlParser_extractsValidSemVerTagAndIgnoresNonSemVer() {
+    assertEquals(
+      "v1.0.0",
+      AppUpdateEngine.parseReleaseTagFromRedirectUrl("https://github.com/tkzzzzzz6/MemeVault/releases/tag/v1.0.0")
+    )
+    assertEquals(
+      "v1.2.3-beta.1",
+      AppUpdateEngine.parseReleaseTagFromRedirectUrl("https://github.com/tkzzzzzz6/MemeVault/releases/tag/v1.2.3-beta.1?ref=app")
+    )
+    assertNull(
+      AppUpdateEngine.parseReleaseTagFromRedirectUrl("https://github.com/tkzzzzzz6/MemeVault/releases/tag/plaza-thumbs")
+    )
+    assertNull(
+      AppUpdateEngine.parseReleaseTagFromRedirectUrl("https://github.com/tkzzzzzz6/MemeVault/releases")
+    )
+  }
 }
