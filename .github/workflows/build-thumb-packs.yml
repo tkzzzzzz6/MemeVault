@@ -1,0 +1,79 @@
+name: Build Plaza Thumbnail Packs
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'registry/packs.json'
+      - 'scripts/build_thumb_packs.py'
+      - '.github/workflows/build-thumb-packs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-plaza-thumbs
+  cancel-in-progress: true
+
+jobs:
+  build-and-publish-thumbs:
+    name: Build 180px WebP Thumb Packs & Publish to CDN Branch + Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow
+        run: python3 -m pip install --quiet pillow
+
+      - name: Build all WebP thumbnail packs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/build_thumb_packs.py \
+            --registry registry/packs.json \
+            --out-dir "${RUNNER_TEMP}/plaza-thumbs" \
+            --workers 12
+          ls -lh "${RUNNER_TEMP}/plaza-thumbs"
+
+      - name: Publish single-commit orphan branch plaza-thumbs-cdn (for fast jsDelivr CDN)
+        shell: bash
+        run: |
+          WORK_DIR="${RUNNER_TEMP}/cdn-branch"
+          rm -rf "$WORK_DIR"
+          mkdir -p "$WORK_DIR"
+          cp "${RUNNER_TEMP}/plaza-thumbs"/* "$WORK_DIR/"
+          cat > "$WORK_DIR/README.md" <<'EOF'
+          # MemeVault Plaza Pre-built Thumbnail Packs (Auto-generated CDN Branch)
+
+          This orphan branch stores pre-generated 180px WebP thumbnail bundles (`*-thumbs.zip`)
+          so MemeVault clients can fetch an entire pack's preview grid in 1 single HTTP/2 CDN request.
+          It is force-pushed as a single commit with zero Git history bloat and does not affect `main`.
+          EOF
+          cd "$WORK_DIR"
+          git init -b plaza-thumbs-cdn
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "chore(thumbs): rebuild MemeVault Plaza WebP thumbnail packs"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin plaza-thumbs-cdn
+
+      - name: Mirror thumb packs to rolling plaza-thumbs GitHub Release (non-latest fallback)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: plaza-thumbs
+          name: Plaza Thumbnail Packs (Auto CDN Mirror)
+          prerelease: true
+          make_latest: false
+          body: |
+            自动构建的 MemeVault 表情包广场 180px 静态 WebP 缩略图合集包（供客户端单请求极速加载，正式客户端安装包请下载 Latest Release）。
+          files: |
+            ${{ runner.temp }}/plaza-thumbs/*
