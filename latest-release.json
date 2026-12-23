@@ -1,0 +1,32 @@
+{
+  "tag": "v1.1.0",
+  "versionName": "1.1.0",
+  "versionCode": 10100,
+  "title": "MemeVault v1.1.0",
+  "changelog": "#### ✨ 新功能 Features\n- **app**: add full zip backup/restore, arm64 ABI splits, and metered update prompt (`30f6ff5`)\n- **app**: add auto update checker, SHA-256 APK downloader, and CDN metadata (`d2574a1`)\n- redesign compact Meme Plaza with sticky filters and Pack Detail visual picker (`9cb7295`)\n- add AstrBot-style community Meme Plaza registry, 25MB tiered CDN downloader, and PR audit bot (`5dd086e`)\n\n#### 📦 表情包广场收录 Registry\n- **registry**: add 10 curated anime & game sticker packs (15 packs / 1658 stickers) (`824e178`)\n\n#### ⚡ 性能优化 Performance\n- **plaza**: add OkHttp HTTP/2 CDN race, smart 250KB bypass, and 1-request pre-built WebP thumb bundles (`804efe8`)\n- add 256px WebP gallery thumb cache, scroll-aware GIF pause, wsrv.nl Plaza thumbs, and cancellable HTTP (`2e99793`)\n\n#### 🐛 问题修复 Bug Fixes\n- **ocr**: keep ML Kit ComponentRegistrar constructors under R8 (`d18fce4`)\n- **app**: add zero-rate-limit Raw and web redirect update fallbacks (`404d813`)\n- align top-right home action circles and prevent Settings button clipping (`70ebb30`)\n\n#### 🛠️ 工程化与文档 Docs, CI & Chore\n- **ci**: enforce Conventional Commits via git hooks, CI lint, and auto changelog (`7c649c8`)\n- **vscode**: add shareable Android.code-profile and fix JetBrains Kotlin LSP extension ID (`79879c2`)\n- **vscode**: add cross-platform VS Code Android configs, tasks, and .editorconfig (`5a00cac`)\n- **plaza**: add automated 180px WebP thumbnail pack builder workflow (`b8f79dd`)\n- add 4 real-device screenshots to README (`aab7e75`)\n\n**Full Changelog**: https://github.com/tkzzzzzz6/MemeVault/compare/v1.0.0...v1.1.0",
+  "apkName": "MemeVault-v1.1.0-universal-release.apk",
+  "apkSizeBytes": 52191454,
+  "sha256": "6579f06f0553482a28679ab6bc75335ddfec7ba427a98487125372257ac2fa9f",
+  "apkDownloadUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.1.0/MemeVault-v1.1.0-universal-release.apk",
+  "sha256Url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.1.0/MemeVault-v1.1.0-universal-release.apk.sha256",
+  "apks": [
+    {
+      "abi": "arm64-v8a",
+      "apkName": "MemeVault-v1.1.0-arm64-v8a-release.apk",
+      "apkSizeBytes": 22154021,
+      "sha256": "557ecc4b2f52ec6c84f026e1be7cbfc57062a7001547405d913596bd4b364b94",
+      "apkDownloadUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.1.0/MemeVault-v1.1.0-arm64-v8a-release.apk",
+      "sha256Url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.1.0/MemeVault-v1.1.0-arm64-v8a-release.apk.sha256"
+    },
+    {
+      "abi": "universal",
+      "apkName": "MemeVault-v1.1.0-universal-release.apk",
+      "apkSizeBytes": 52191454,
+      "sha256": "6579f06f0553482a28679ab6bc75335ddfec7ba427a98487125372257ac2fa9f",
+      "apkDownloadUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.1.0/MemeVault-v1.1.0-universal-release.apk",
+      "sha256Url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.1.0/MemeVault-v1.1.0-universal-release.apk.sha256"
+    }
+  ],
+  "htmlUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/tag/v1.1.0",
+  "publishedAt": "2026-12-23T17:08:37Z"
+}
