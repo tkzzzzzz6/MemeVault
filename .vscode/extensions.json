@@ -1,6 +1,6 @@
 {
   "recommendations": [
-    "kotlin.kotlin-lsp",
+    "JetBrains.kotlin-server",
     "vscjava.vscode-gradle",
     "redhat.vscode-xml",
     "tamasfe.even-better-toml",
@@ -10,6 +10,8 @@
     "editorconfig.editorconfig"
   ],
   "unwantedRecommendations": [
-    "fwcd.kotlin"
+    "fwcd.kotlin",
+    "redhat.java",
+    "vscjava.vscode-java-pack"
   ]
 }
