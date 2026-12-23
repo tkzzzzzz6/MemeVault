@@ -627,17 +627,18 @@ private fun GalleryHomeScreen(
           }
         }
       } else {
-        // M3 Expressive Title + Count Pill + Tonal Action Circles
+        // M3 Expressive Title + Count Pill + Symmetrical 38dp Tonal Action Circles
         Row(
           modifier = Modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
           Row(
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
             Image(
               painter = painterResource(R.drawable.ic_brand_avatar),
@@ -651,7 +652,10 @@ private fun GalleryHomeScreen(
             Text(
               text = "MemeVault",
               style = MaterialTheme.typography.titleLarge,
-              color = MaterialTheme.colorScheme.onBackground
+              color = MaterialTheme.colorScheme.onBackground,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false)
             )
 
             when {
@@ -661,7 +665,7 @@ private fun GalleryHomeScreen(
                   color = MaterialTheme.colorScheme.secondaryContainer
                 ) {
                   Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                   ) {
@@ -673,7 +677,8 @@ private fun GalleryHomeScreen(
                     Text(
                       text = "OCR ${state.ocrProgress.completed}/${state.ocrProgress.total}",
                       style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSecondaryContainer
+                      color = MaterialTheme.colorScheme.onSecondaryContainer,
+                      maxLines = 1
                     )
                   }
                 }
@@ -685,7 +690,7 @@ private fun GalleryHomeScreen(
                   color = MaterialTheme.colorScheme.tertiaryContainer
                 ) {
                   Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                   ) {
@@ -698,10 +703,11 @@ private fun GalleryHomeScreen(
                       text = if (state.repoSyncProgress.total > 0) {
                         "拉取 ${state.repoSyncProgress.completed}/${state.repoSyncProgress.total}"
                       } else {
-                        "连接 GitHub…"
+                        "连接中…"
                       },
                       style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onTertiaryContainer
+                      color = MaterialTheme.colorScheme.onTertiaryContainer,
+                      maxLines = 1
                     )
                   }
                 }
@@ -717,7 +723,8 @@ private fun GalleryHomeScreen(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                   )
                 }
               }
@@ -728,59 +735,62 @@ private fun GalleryHomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            Surface(
-              onClick = onOpenGitHubRepos,
-              shape = CircleShape,
-              color = MaterialTheme.colorScheme.surfaceContainerHigh
+            Box(
+              modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable(onClick = onOpenGitHubRepos),
+              contentAlignment = Alignment.Center
             ) {
-              Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                Icon(
-                  Icons.Outlined.CloudDownload,
-                  contentDescription = "表情包广场",
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(19.dp)
+              Icon(
+                Icons.Outlined.CloudDownload,
+                contentDescription = "表情包广场",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(19.dp)
+              )
+            }
+
+            Box(
+              modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable(onClick = onOpenSimilar),
+              contentAlignment = Alignment.Center
+            ) {
+              Icon(
+                Icons.Outlined.AutoAwesome,
+                contentDescription = "相似去重",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(19.dp)
+              )
+              if (state.similarGroups.isNotEmpty()) {
+                Box(
+                  modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(7.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
                 )
               }
             }
 
-            Surface(
-              onClick = onOpenSimilar,
-              shape = CircleShape,
-              color = MaterialTheme.colorScheme.surfaceContainerHigh
+            Box(
+              modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable(onClick = onOpenSettings),
+              contentAlignment = Alignment.Center
             ) {
-              Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                Icon(
-                  Icons.Outlined.AutoAwesome,
-                  contentDescription = "相似去重",
-                  tint = MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.size(19.dp)
-                )
-                if (state.similarGroups.isNotEmpty()) {
-                  Box(
-                    modifier = Modifier
-                      .align(Alignment.TopEnd)
-                      .padding(7.dp)
-                      .size(8.dp)
-                      .clip(CircleShape)
-                      .background(MaterialTheme.colorScheme.primary)
-                  )
-                }
-              }
-            }
-
-            Surface(
-              onClick = onOpenSettings,
-              shape = CircleShape,
-              color = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-              Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                Icon(
-                  Icons.Outlined.Settings,
-                  contentDescription = "设置",
-                  tint = MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.size(19.dp)
-                )
-              }
+              Icon(
+                Icons.Outlined.Settings,
+                contentDescription = "设置",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(19.dp)
+              )
             }
           }
         }
