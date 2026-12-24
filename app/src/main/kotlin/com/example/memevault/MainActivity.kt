@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     requestHighestRefreshRate()
     enableEdgeToEdge()
-    handleShareIntent(intent)
+    handleLaunchIntent(intent)
 
     setContent {
       val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    handleShareIntent(intent)
+    handleLaunchIntent(intent)
   }
 
   override fun onResume() {
@@ -107,6 +107,28 @@ class MainActivity : ComponentActivity() {
         window.attributes = attrs
       }
     }
+  }
+
+  private fun handleLaunchIntent(intent: Intent?) {
+    if (intent == null) return
+    when (intent.action) {
+      ACTION_QUICK_SEARCH -> {
+        viewModel.openQuickSearch()
+        intent.action = Intent.ACTION_MAIN
+        return
+      }
+      ACTION_OPEN_CHAT_IMPORT -> {
+        viewModel.openChatImport(this)
+        intent.action = Intent.ACTION_MAIN
+        return
+      }
+      ACTION_OPEN_PLAZA -> {
+        viewModel.openGitHubRepos()
+        intent.action = Intent.ACTION_MAIN
+        return
+      }
+    }
+    handleShareIntent(intent)
   }
 
   private fun handleShareIntent(intent: Intent?) {
@@ -148,5 +170,11 @@ class MainActivity : ComponentActivity() {
     for (i in 0 until clip.itemCount) {
       clip.getItemAt(i)?.uri?.let { out += it }
     }
+  }
+
+  companion object {
+    const val ACTION_QUICK_SEARCH = "com.example.memevault.action.QUICK_SEARCH"
+    const val ACTION_OPEN_CHAT_IMPORT = "com.example.memevault.action.OPEN_CHAT_IMPORT"
+    const val ACTION_OPEN_PLAZA = "com.example.memevault.action.OPEN_PLAZA"
   }
 }

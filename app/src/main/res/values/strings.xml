@@ -1,3 +1,11 @@
 <resources>
     <string name="app_name">MemeVault</string>
+    <string name="qs_tile_label">MemeVault 搜图</string>
+    <string name="qs_tile_subtitle">一键搜图发聊天</string>
+    <string name="shortcut_search_short">立即搜图</string>
+    <string name="shortcut_search_long">打开搜索框快速找表情</string>
+    <string name="shortcut_import_short">聊天导入</string>
+    <string name="shortcut_import_long">从微信 / QQ / TG 缓存导入表情</string>
+    <string name="shortcut_plaza_short">表情广场</string>
+    <string name="shortcut_plaza_long">浏览开源动漫表情包广场</string>
 </resources>

@@ -26,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -87,6 +88,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -94,6 +97,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -606,7 +610,19 @@ private fun GalleryHomeScreen(
 ) {
   val gridState = rememberLazyGridState()
   val haptics = LocalHapticFeedback.current
+  val searchFocusRequester = remember { FocusRequester() }
+  val keyboardController = LocalSoftwareKeyboardController.current
   var sortMenuExpanded by remember { mutableStateOf(false) }
+
+  LaunchedEffect(state.focusSearchTrigger) {
+    if (state.focusSearchTrigger > 0) {
+      delay(140L)
+      runCatching {
+        searchFocusRequester.requestFocus()
+        keyboardController?.show()
+      }
+    }
+  }
 
   // Pause grid GIF animation whenever an overlay covers the gallery OR while the user is actively scrolling
   var scrollSettled by remember { mutableStateOf(true) }
@@ -624,15 +640,22 @@ private fun GalleryHomeScreen(
   }
   val effectiveAnimateGridGifs = state.settings.animateGridGifs && !isOverlayOpen && scrollSettled
 
-  Box(
+  BoxWithConstraints(
     modifier = Modifier
       .fillMaxSize()
       .background(MaterialTheme.colorScheme.background)
   ) {
+    // Detect ColorOS / Android floating-window or half split-screen dimensions for compact UX
+    val isCompactWindow = maxWidth < 360.dp || maxHeight < 540.dp
+    val actionCircleSize = if (isCompactWindow) 32.dp else 38.dp
+    val actionIconSize = if (isCompactWindow) 17.dp else 19.dp
+    val gridColumns = if (isCompactWindow) 3 else 4
+
     Column(
       modifier = Modifier
         .fillMaxSize()
         .statusBarsPadding()
+        .then(if (isCompactWindow) Modifier.imePadding() else Modifier)
     ) {
       if (state.isSelectionMode) {
         Surface(
@@ -687,31 +710,36 @@ private fun GalleryHomeScreen(
           }
         }
       } else {
-        // M3 Expressive Title + Count Pill + Symmetrical 38dp Tonal Action Circles
+        // M3 Expressive Title + Count Pill + Symmetrical Action Circles (adapts to floating window)
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 8.dp),
+            .padding(
+              start = if (isCompactWindow) 12.dp else 16.dp,
+              end = if (isCompactWindow) 10.dp else 14.dp,
+              top = if (isCompactWindow) 6.dp else 12.dp,
+              bottom = if (isCompactWindow) 4.dp else 8.dp
+            ),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
+          horizontalArrangement = Arrangement.spacedBy(if (isCompactWindow) 6.dp else 8.dp)
         ) {
           Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isCompactWindow) 6.dp else 8.dp)
           ) {
             Image(
               painter = painterResource(R.drawable.ic_brand_avatar),
               contentDescription = "MemeVault 吉祥物图标",
               contentScale = ContentScale.Crop,
               modifier = Modifier
-                .size(32.dp)
+                .size(if (isCompactWindow) 26.dp else 32.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onOpenSettings)
             )
             Text(
               text = "MemeVault",
-              style = MaterialTheme.typography.titleLarge,
+              style = if (isCompactWindow) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
               color = MaterialTheme.colorScheme.onBackground,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
@@ -823,11 +851,11 @@ private fun GalleryHomeScreen(
 
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isCompactWindow) 6.dp else 8.dp)
           ) {
             Box(
               modifier = Modifier
-                .size(38.dp)
+                .size(actionCircleSize)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .clickable(onClick = onOpenGitHubRepos),
@@ -837,13 +865,13 @@ private fun GalleryHomeScreen(
                 Icons.Outlined.CloudDownload,
                 contentDescription = "表情包广场",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(actionIconSize)
               )
             }
 
             Box(
               modifier = Modifier
-                .size(38.dp)
+                .size(actionCircleSize)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .clickable(onClick = onOpenSimilar),
@@ -853,14 +881,14 @@ private fun GalleryHomeScreen(
                 Icons.Outlined.AutoAwesome,
                 contentDescription = "相似去重",
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(actionIconSize)
               )
               if (state.similarGroups.isNotEmpty()) {
                 Box(
                   modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(7.dp)
-                    .size(8.dp)
+                    .padding(if (isCompactWindow) 5.dp else 7.dp)
+                    .size(if (isCompactWindow) 7.dp else 8.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
                 )
@@ -869,7 +897,7 @@ private fun GalleryHomeScreen(
 
             Box(
               modifier = Modifier
-                .size(38.dp)
+                .size(actionCircleSize)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .clickable(onClick = onOpenSettings),
@@ -879,14 +907,14 @@ private fun GalleryHomeScreen(
                 Icons.Outlined.Settings,
                 contentDescription = "设置",
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(actionIconSize)
               )
               if (state.showUpdateBadge) {
                 Box(
                   modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(7.dp)
-                    .size(8.dp)
+                    .padding(if (isCompactWindow) 5.dp else 7.dp)
+                    .size(if (isCompactWindow) 7.dp else 8.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.error)
                 )
@@ -989,6 +1017,25 @@ private fun GalleryHomeScreen(
         }
       }
 
+      // In compact floating-window / split-screen mode, dock search bar at the top so soft keyboard
+      // never crushes the meme grid while searching and dragging into WeChat / QQ!
+      if (isCompactWindow && !state.isSelectionMode && state.allMemes.isNotEmpty()) {
+        GallerySearchToolbarRow(
+          searchQuery = state.searchQuery,
+          sortMode = state.sortMode,
+          sortMenuExpanded = sortMenuExpanded,
+          compact = true,
+          focusRequester = searchFocusRequester,
+          onSearchQueryChange = onSearchQueryChange,
+          onSortMenuExpandedChange = { sortMenuExpanded = it },
+          onSortChange = onSortChange,
+          onImportClick = onImportClick,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+      }
+
       // Main Gallery Grid / States
       when {
         state.isImporting -> {
@@ -1047,8 +1094,13 @@ private fun GalleryHomeScreen(
         else -> {
           LazyVerticalGrid(
             state = gridState,
-            columns = GridCells.Fixed(4),
-            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 112.dp),
+            columns = GridCells.Fixed(gridColumns),
+            contentPadding = PaddingValues(
+              start = if (isCompactWindow) 8.dp else 10.dp,
+              end = if (isCompactWindow) 8.dp else 10.dp,
+              top = 6.dp,
+              bottom = if (isCompactWindow) 24.dp else 112.dp
+            ),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize()
@@ -1080,122 +1132,155 @@ private fun GalleryHomeScreen(
       }
     }
 
-    // M3 Expressive Bottom Floating Capsule Search Toolbar + Detached Squircle Import FAB
-    if (!state.isSelectionMode && state.allMemes.isNotEmpty()) {
-      Row(
+    // M3 Expressive Bottom Floating Capsule Search Toolbar + Detached Squircle Import FAB (Full-Screen Mode)
+    if (!isCompactWindow && !state.isSelectionMode && state.allMemes.isNotEmpty()) {
+      GallerySearchToolbarRow(
+        searchQuery = state.searchQuery,
+        sortMode = state.sortMode,
+        sortMenuExpanded = sortMenuExpanded,
+        compact = false,
+        focusRequester = searchFocusRequester,
+        onSearchQueryChange = onSearchQueryChange,
+        onSortMenuExpandedChange = { sortMenuExpanded = it },
+        onSortChange = onSortChange,
+        onImportClick = onImportClick,
         modifier = Modifier
           .align(Alignment.BottomCenter)
           .fillMaxWidth()
           .navigationBarsPadding()
           .imePadding()
-          .padding(horizontal = 14.dp, vertical = 12.dp),
+          .padding(horizontal = 14.dp, vertical = 12.dp)
+      )
+    }
+  }
+}
+
+@Composable
+private fun GallerySearchToolbarRow(
+  searchQuery: String,
+  sortMode: SortMode,
+  sortMenuExpanded: Boolean,
+  compact: Boolean,
+  focusRequester: FocusRequester,
+  onSearchQueryChange: (String) -> Unit,
+  onSortMenuExpandedChange: (Boolean) -> Unit,
+  onSortChange: (SortMode) -> Unit,
+  onImportClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val barHeight = if (compact) 42.dp else 52.dp
+  Row(
+    modifier = modifier,
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
+  ) {
+    Surface(
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.surfaceContainerHighest,
+      shadowElevation = if (compact) 1.dp else 4.dp,
+      modifier = Modifier
+        .weight(1f)
+        .height(barHeight)
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(start = if (compact) 12.dp else 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
       ) {
-        Surface(
-          shape = CircleShape,
-          color = MaterialTheme.colorScheme.surfaceContainerHighest,
-          shadowElevation = 4.dp,
-          modifier = Modifier
-            .weight(1f)
-            .height(52.dp)
-        ) {
-          Row(
+        Icon(
+          Icons.Rounded.Search,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(if (compact) 18.dp else 20.dp)
+        )
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+          if (searchQuery.isEmpty()) {
+            Text(
+              text = "搜拼音 / 情绪 / 台词…",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+          BasicTextField(
+            value = searchQuery,
+            onValueChange = onSearchQueryChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             modifier = Modifier
-              .fillMaxSize()
-              .padding(start = 16.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+              .fillMaxWidth()
+              .focusRequester(focusRequester)
+          )
+        }
+        if (searchQuery.isNotEmpty()) {
+          IconButton(onClick = { onSearchQueryChange("") }, modifier = Modifier.size(30.dp)) {
+            Icon(
+              Icons.Rounded.Close,
+              contentDescription = "清空搜索",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(17.dp)
+            )
+          }
+        }
+        Box {
+          IconButton(
+            onClick = { onSortMenuExpandedChange(true) },
+            modifier = Modifier.size(if (compact) 32.dp else 36.dp)
           ) {
             Icon(
-              Icons.Rounded.Search,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(20.dp)
+              Icons.AutoMirrored.Rounded.Sort,
+              contentDescription = "排序方式",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(if (compact) 18.dp else 19.dp)
             )
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-              if (state.searchQuery.isEmpty()) {
-                Text(
-                  text = "搜拼音 / 情绪 / 台词…",
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-              BasicTextField(
-                value = state.searchQuery,
-                onValueChange = onSearchQueryChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth()
-              )
-            }
-            if (state.searchQuery.isNotEmpty()) {
-              IconButton(onClick = { onSearchQueryChange("") }, modifier = Modifier.size(32.dp)) {
-                Icon(
-                  Icons.Rounded.Close,
-                  contentDescription = "清空搜索",
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(18.dp)
-                )
-              }
-            }
-            Box {
-              IconButton(onClick = { sortMenuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                Icon(
-                  Icons.AutoMirrored.Rounded.Sort,
-                  contentDescription = "排序方式",
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(19.dp)
-                )
-              }
-              DropdownMenu(
-                expanded = sortMenuExpanded,
-                onDismissRequest = { sortMenuExpanded = false },
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-              ) {
-                SortMode.entries.forEach { mode ->
-                  DropdownMenuItem(
-                    text = {
-                      Text(
-                        text = if (state.sortMode == mode) "✓  ${mode.label}" else mode.label,
-                        fontWeight = if (state.sortMode == mode) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (state.sortMode == mode) {
-                          MaterialTheme.colorScheme.primary
-                        } else {
-                          MaterialTheme.colorScheme.onSurface
-                        }
-                      )
-                    },
-                    onClick = {
-                      onSortChange(mode)
-                      sortMenuExpanded = false
+          }
+          DropdownMenu(
+            expanded = sortMenuExpanded,
+            onDismissRequest = { onSortMenuExpandedChange(false) },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+          ) {
+            SortMode.entries.forEach { mode ->
+              DropdownMenuItem(
+                text = {
+                  Text(
+                    text = if (sortMode == mode) "✓  ${mode.label}" else mode.label,
+                    fontWeight = if (sortMode == mode) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (sortMode == mode) {
+                      MaterialTheme.colorScheme.primary
+                    } else {
+                      MaterialTheme.colorScheme.onSurface
                     }
                   )
+                },
+                onClick = {
+                  onSortChange(mode)
+                  onSortMenuExpandedChange(false)
                 }
-              }
+              )
             }
           }
         }
+      }
+    }
 
-        Surface(
-          onClick = onImportClick,
-          shape = RoundedCornerShape(18.dp),
-          color = MaterialTheme.colorScheme.primaryContainer,
-          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-          shadowElevation = 6.dp,
-          modifier = Modifier.size(52.dp)
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              Icons.Rounded.Add,
-              contentDescription = "导入表情包",
-              modifier = Modifier.size(25.dp)
-            )
-          }
-        }
+    Surface(
+      onClick = onImportClick,
+      shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
+      color = MaterialTheme.colorScheme.primaryContainer,
+      contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+      shadowElevation = if (compact) 2.dp else 6.dp,
+      modifier = Modifier.size(barHeight)
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          Icons.Rounded.Add,
+          contentDescription = "导入表情包",
+          modifier = Modifier.size(if (compact) 21.dp else 25.dp)
+        )
       }
     }
   }
