@@ -1,7 +1,6 @@
 package com.example.memevault.ui.main
 
 import android.content.pm.PackageManager
-import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,7 +24,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,7 +86,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draganddrop.DragAndDropTransferData
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -97,6 +94,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -1069,6 +1067,7 @@ private fun GalleryHomeScreen(
                 animateGifs = effectiveAnimateGridGifs,
                 gridContentMode = state.settings.gridContentMode,
                 enableLongPressDrag = state.settings.longPressDragToChat && !state.isSelectionMode,
+                convertStaticToRealGif = state.settings.convertStaticToRealGif,
                 onClick = { onMemeClick(meme) },
                 onLongClick = {
                   haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1241,12 +1240,15 @@ private fun ExpressiveGalleryTile(
   animateGifs: Boolean,
   gridContentMode: GridContentMode,
   enableLongPressDrag: Boolean,
+  convertStaticToRealGif: Boolean,
   onClick: () -> Unit,
   onLongClick: () -> Unit
 ) {
   val shape = remember { RoundedCornerShape(15.dp) }
   val containMode = gridContentMode == GridContentMode.CONTAIN
   val context = LocalContext.current
+  val localView = LocalView.current
+  val haptics = LocalHapticFeedback.current
 
   // O(1) non-blocking hit to pre-generated 256px WebP static thumbnail (~5-15 KB)
   val readyThumb = LocalThumbCache.getReadyThumb(meme.sha256)
@@ -1272,22 +1274,26 @@ private fun ExpressiveGalleryTile(
       .build()
   }
 
-  val interactionMod = if (enableLongPressDrag) {
-    Modifier
-      .dragAndDropSource { _ ->
-        val clip = MemeSender.prepareDragClipData(context, meme, file) ?: return@dragAndDropSource null
-        DragAndDropTransferData(
-          clipData = clip,
-          flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
+  val interactionMod = Modifier.combinedClickable(
+    onClick = onClick,
+    onLongClick = {
+      if (enableLongPressDrag) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        val started = MemeSender.startDragMeme(
+          anchorView = localView,
+          context = context,
+          meme = meme,
+          sourceFile = file,
+          convertStaticToRealGif = convertStaticToRealGif
         )
+        if (!started) {
+          onLongClick()
+        }
+      } else {
+        onLongClick()
       }
-      .clickable(onClick = onClick)
-  } else {
-    Modifier.combinedClickable(
-      onClick = onClick,
-      onLongClick = onLongClick
-    )
-  }
+    }
+  )
 
   Box(
     modifier = Modifier

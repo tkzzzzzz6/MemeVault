@@ -1,6 +1,7 @@
 package com.example.memevault.engine
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.ContentValues
@@ -8,13 +9,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Point
+import android.graphics.Rect
+import android.graphics.RectF
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
+import android.view.View
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
@@ -196,23 +205,155 @@ object MemeSender {
   }
 
   /**
-   * Synchronously prepares a drag-and-drop FileProvider URI (fast file copy in cache) so
-   * Compose's dragAndDropSource can drop memes directly into floating WeChat/QQ windows.
+   * Starts a native Android cross-app drag-and-drop session directly on [anchorView] with a crisp
+   * floating rounded meme thumbnail shadow and `DRAG_FLAG_GLOBAL | DRAG_FLAG_GLOBAL_URI_READ`.
+   * Works reliably inside LazyVerticalGrid without Compose `dragAndDropSource` + `clickable` conflicts.
    */
-  fun prepareDragClipData(
+  fun startDragMeme(
+    anchorView: View,
     context: Context,
     meme: MemeItem,
-    sourceFile: File
-  ): ClipData? = runCatching {
-    val asset = prepareShareAsset(
+    sourceFile: File,
+    convertStaticToRealGif: Boolean = false
+  ): Boolean {
+    val asset = runCatching {
+      prepareFastDragAsset(
+        context = context,
+        meme = meme,
+        sourceFile = sourceFile,
+        convertStaticToRealGif = convertStaticToRealGif
+      )
+    }.onFailure { err ->
+      Log.w("MemeVault", "prepareFastDragAsset failed: ${err.message}", err)
+    }.getOrNull() ?: return false
+
+    // Proactively grant read permission to popular floating/split-screen chat apps & ColorOS Transfer Dock
+    val preGrantPackages = listOf(
+      "com.tencent.mm",
+      "com.tencent.mobileqq",
+      "com.tencent.tim",
+      "com.tencent.wework",
+      "org.telegram.messenger",
+      "com.discord",
+      "com.coloros.smartsidebar"
+    )
+    preGrantPackages.forEach { pkg ->
+      runCatching {
+        context.grantUriPermission(pkg, asset.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+    }
+
+    val mimeTypes = arrayOf(asset.mimeType)
+    val clip = ClipData(
+      ClipDescription(meme.cardTitle.ifBlank { "MemeVault" }, mimeTypes),
+      ClipData.Item(asset.uri)
+    )
+
+    val thumbBitmap = loadDragShadowBitmap(meme, sourceFile)
+    val density = context.resources.displayMetrics.density
+    val shadowSizePx = (108f * density).toInt().coerceIn(180, 360)
+    val cornerRadiusPx = 18f * density
+    val shadowBuilder = MemeDragShadowBuilder(
+      bitmap = thumbBitmap,
+      sizePx = shadowSizePx,
+      cornerRadiusPx = cornerRadiusPx
+    )
+
+    val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ or View.DRAG_FLAG_OPAQUE
+    val started = runCatching {
+      anchorView.startDragAndDrop(clip, shadowBuilder, null, flags)
+    }.onFailure { err ->
+      Log.w("MemeVault", "startDragAndDrop failed: ${err.message}", err)
+    }.getOrDefault(false)
+    Log.d("MemeVault", "startDragAndDrop started=$started mime=${asset.mimeType} uri=${asset.uri}")
+    return started
+  }
+
+  private fun prepareFastDragAsset(
+    context: Context,
+    meme: MemeItem,
+    sourceFile: File,
+    convertStaticToRealGif: Boolean
+  ): PreparedShareAsset {
+    val needsTransform = (convertStaticToRealGif && !meme.isAnimated) ||
+      (!meme.isAnimated && meme.mimeType.equals("image/webp", ignoreCase = true))
+    if (!needsTransform && sourceFile.isFile) {
+      // Zero-copy fast path: `filesDir/memes/` is already declared in res/xml/file_paths.xml!
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", sourceFile)
+      val mime = meme.mimeType.ifBlank {
+        when (sourceFile.extension.lowercase()) {
+          "gif" -> "image/gif"
+          "jpg", "jpeg" -> "image/jpeg"
+          "webp" -> "image/webp"
+          else -> "image/png"
+        }
+      }
+      return PreparedShareAsset(sourceFile, uri, mime)
+    }
+    return prepareShareAsset(
       context = context,
       meme = meme,
       sourceFile = sourceFile,
-      convertStaticToRealGif = false,
+      convertStaticToRealGif = convertStaticToRealGif,
       convertStaticWebpToPng = true
     )
-    ClipData.newUri(context.contentResolver, meme.cardTitle, asset.uri)
-  }.getOrNull()
+  }
+
+  private fun loadDragShadowBitmap(meme: MemeItem, sourceFile: File): Bitmap? {
+    val thumb = LocalThumbCache.getReadyThumb(meme.sha256)
+    if (thumb != null && thumb.isFile) {
+      runCatching { BitmapFactory.decodeFile(thumb.absolutePath) }.getOrNull()?.let { return it }
+    }
+    return OfflineOcrEngine.decodeSafeBitmap(sourceFile, maxEdge = 256)
+  }
+
+  private class MemeDragShadowBuilder(
+    private val bitmap: Bitmap?,
+    private val sizePx: Int,
+    private val cornerRadiusPx: Float
+  ) : View.DragShadowBuilder() {
+    override fun onProvideShadowMetrics(outShadowSize: Point, outShadowTouchPoint: Point) {
+      outShadowSize.set(sizePx, sizePx)
+      outShadowTouchPoint.set(sizePx / 2, sizePx / 2)
+    }
+
+    override fun onDrawShadow(canvas: Canvas) {
+      val pad = sizePx * 0.05f
+      val cardRect = RectF(pad, pad, sizePx - pad, sizePx - pad)
+      val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(242, 32, 34, 42)
+      }
+      val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = (sizePx * 0.02f).coerceAtLeast(2f)
+        color = Color.argb(180, 255, 255, 255)
+      }
+      canvas.drawRoundRect(cardRect, cornerRadiusPx, cornerRadiusPx, bgPaint)
+
+      val bmp = bitmap
+      if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+        val innerPad = sizePx * 0.10f
+        val avail = sizePx - innerPad * 2f
+        val scale = minOf(avail / bmp.width.toFloat(), avail / bmp.height.toFloat())
+        val dw = bmp.width * scale
+        val dh = bmp.height * scale
+        val left = (sizePx - dw) / 2f
+        val top = (sizePx - dh) / 2f
+        val dst = RectF(left, top, left + dw, top + dh)
+
+        val clipPath = Path().apply {
+          addRoundRect(cardRect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
+        }
+        canvas.save()
+        canvas.clipPath(clipPath)
+        val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), dst, bmpPaint)
+        canvas.restore()
+      }
+
+      canvas.drawRoundRect(cardRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
+    }
+  }
 
   /** Saves the meme cleanly into the system Pictures/MemeVault gallery in its true image format. */
   suspend fun saveToGallery(
