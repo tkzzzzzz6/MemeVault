@@ -1,13 +1,18 @@
 package com.example.memevault.data
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.BatteryManager
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.core.content.FileProvider
+import com.example.memevault.engine.BackgroundIndexWorker
 import com.example.memevault.engine.ChatAppMediaImporter
 import com.example.memevault.engine.GitHubMemePackSource
+import com.example.memevault.engine.IndexingPolicy
 import com.example.memevault.engine.LocalThumbCache
 import com.example.memevault.engine.MemeBackupEngine
 import com.example.memevault.engine.MemeSender
@@ -22,17 +27,21 @@ import com.example.memevault.engine.ShizukuCacheImporter
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -45,10 +54,16 @@ class MemeRepository(val appContext: Context) {
   private val ocrEngine = OfflineOcrEngine()
   private val semanticEngine = SemanticSearchEngine(appContext)
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private val ocrMutex = Mutex()
-  private var ocrJob: Job? = null
-  private val semanticMutex = Mutex()
-  private var semanticIndexJob: Job? = null
+  private val indexingMutex = Mutex()
+  private var foregroundIndexJob: Job? = null
+  private val ocrDirty = AtomicBoolean(false)
+  private val ocrIncludeFailed = AtomicBoolean(false)
+  private val ocrIncludeEmpty = AtomicBoolean(false)
+  private val manualOcrOverride = AtomicBoolean(false)
+  private val semanticDirty = AtomicBoolean(false)
+  private val manualSemanticOverride = AtomicBoolean(false)
+  @Volatile private var pendingOcrCallback: ((OcrBatchSummary) -> Unit)? = null
+  private val uiScrolling = MutableStateFlow(false)
   private var semanticDownloadJob: Job? = null
   private val queryVectorCache = object : LinkedHashMap<String, FloatArray>(32, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?): Boolean = size > 32
@@ -64,6 +79,11 @@ class MemeRepository(val appContext: Context) {
 
   private val _ocrProgress = MutableStateFlow(OcrProgress())
   val ocrProgress: StateFlow<OcrProgress> = _ocrProgress.asStateFlow()
+
+  private val _indexingPauseReason = MutableStateFlow(
+    if (preferences.settings.value.autoBackgroundIndexing) IndexingPauseReason.NONE else IndexingPauseReason.USER_DISABLED
+  )
+  val indexingPauseReason: StateFlow<IndexingPauseReason> = _indexingPauseReason.asStateFlow()
 
   private val _repoSyncProgress = MutableStateFlow(RepoSyncProgress())
   val repoSyncProgress: StateFlow<RepoSyncProgress> = _repoSyncProgress.asStateFlow()
@@ -721,15 +741,134 @@ class MemeRepository(val appContext: Context) {
   fun schedulePendingOcr(
     includeFailed: Boolean = false,
     includeEmpty: Boolean = false,
+    manual: Boolean = false,
     onCompleted: ((OcrBatchSummary) -> Unit)? = null
   ) {
+    ocrDirty.set(true)
+    if (includeFailed) ocrIncludeFailed.set(true)
+    if (includeEmpty) ocrIncludeEmpty.set(true)
+    if (manual) manualOcrOverride.set(true)
+    if (onCompleted != null) pendingOcrCallback = onCompleted
     if (semanticEngine.isModelInstalled()) {
-      schedulePendingSemanticIndexing()
+      semanticDirty.set(true)
     }
-    if (ocrJob?.isActive == true) return
-    ocrJob = scope.launch {
-      ocrMutex.withLock {
-        val pending = db.getAllMemes().filter { meme ->
+    triggerForegroundIndexingLoop()
+  }
+
+  fun setUiScrolling(scrolling: Boolean) {
+    uiScrolling.value = scrolling
+  }
+
+  fun setAutoBackgroundIndexing(enabled: Boolean) {
+    preferences.update { it.copy(autoBackgroundIndexing = enabled) }
+    if (!enabled) {
+      foregroundIndexJob?.cancel()
+      foregroundIndexJob = null
+      BackgroundIndexWorker.cancel(appContext)
+      _ocrProgress.value = _ocrProgress.value.copy(isRunning = false)
+      _semanticState.value = _semanticState.value.copy(isIndexing = false)
+      _indexingPauseReason.value = IndexingPauseReason.USER_DISABLED
+    } else {
+      _indexingPauseReason.value = IndexingPauseReason.NONE
+      ocrDirty.set(true)
+      if (semanticEngine.isModelInstalled()) semanticDirty.set(true)
+      triggerForegroundIndexingLoop()
+    }
+  }
+
+  fun onAppForegrounded() {
+    BackgroundIndexWorker.cancel(appContext)
+    if (preferences.settings.value.autoBackgroundIndexing) {
+      ocrDirty.set(true)
+      if (semanticEngine.isModelInstalled()) semanticDirty.set(true)
+      triggerForegroundIndexingLoop()
+    }
+  }
+
+  fun onAppBackgrounded() {
+    foregroundIndexJob?.cancel()
+    foregroundIndexJob = null
+    _ocrProgress.value = _ocrProgress.value.copy(isRunning = false)
+    _semanticState.value = _semanticState.value.copy(isIndexing = false)
+    if (!preferences.settings.value.autoBackgroundIndexing) return
+    scope.launch {
+      val allMemes = db.getAllMemes()
+      val pendingOcr = allMemes.count { it.ocrStatus == OcrStatus.PENDING }
+      val modelInstalled = semanticEngine.isModelInstalled()
+      val pendingSemantic = if (modelInstalled) {
+        val indexed = db.getEmbeddedMemeIds(SemanticSearchEngine.MODEL_ID)
+        allMemes.count { it.id !in indexed }
+      } else {
+        0
+      }
+      if (IndexingPolicy.shouldEnqueueBackgroundWork(pendingOcr, pendingSemantic, modelInstalled, autoIndexingEnabled = true)) {
+        BackgroundIndexWorker.enqueue(appContext)
+      }
+    }
+  }
+
+  private fun triggerForegroundIndexingLoop() {
+    if (foregroundIndexJob?.isActive == true) return
+    foregroundIndexJob = scope.launch {
+      indexingMutex.withLock {
+        drainIndexingQueues(yieldForUi = true, onWorkerProgress = null)
+      }
+    }
+  }
+
+  /**
+   * Called by [BackgroundIndexWorker] when the app is in the background.
+   * Returns `true` when all pending work finished cleanly (or indexing is disabled), `false` if paused
+   * by low battery and should be retried later by WorkManager.
+   */
+  suspend fun runBackgroundWorkerIndexingPass(
+    onProgress: suspend (stageLabel: String, done: Int, total: Int) -> Unit
+  ): Boolean = withContext(Dispatchers.IO) {
+    ocrDirty.set(true)
+    if (semanticEngine.isModelInstalled()) semanticDirty.set(true)
+    indexingMutex.withLock {
+      drainIndexingQueues(yieldForUi = false, onWorkerProgress = onProgress)
+    }
+  }
+
+  private suspend fun awaitUiIdle() {
+    if (uiScrolling.value) {
+      uiScrolling.first { !it }
+      delay(40L)
+    }
+  }
+
+  private fun isLowBatteryUnplugged(): Boolean = runCatching {
+    val intent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+      ?: return false
+    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+    val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+    val pct = if (level >= 0) (level * 100) / scale else -1
+    IndexingPolicy.isLowBatteryUnplugged(batteryPct = pct, isCharging = plugged != 0)
+  }.getOrDefault(false)
+
+  /**
+   * Unified serialized drain loop:
+   * - Drains fast OCR before heavier Chinese-CLIP embeddings (preempting CLIP if new memes arrive).
+   * - Loops on dirty flags so mid-scan imports are never missed until restart.
+   * - Yields cleanly during active UI scrolling in foreground and respects low-battery/user pause.
+   */
+  private suspend fun drainIndexingQueues(
+    yieldForUi: Boolean,
+    onWorkerProgress: (suspend (stageLabel: String, done: Int, total: Int) -> Unit)?
+  ): Boolean {
+    while (ocrDirty.get() || semanticDirty.get()) {
+      coroutineContext.ensureActive()
+      val autoEnabled = preferences.settings.value.autoBackgroundIndexing
+      val allowOcr = autoEnabled || manualOcrOverride.get()
+      val allowSemantic = autoEnabled || manualSemanticOverride.get()
+
+      val allMemes = db.getAllMemes()
+      val includeFailed = ocrIncludeFailed.get()
+      val includeEmpty = ocrIncludeEmpty.get()
+      val pendingOcr = if (ocrDirty.get()) {
+        allMemes.filter { meme ->
           when (meme.ocrStatus) {
             OcrStatus.PENDING -> true
             OcrStatus.FAILED -> includeFailed
@@ -737,58 +876,257 @@ class MemeRepository(val appContext: Context) {
             OcrStatus.DONE -> false
           }
         }
-        if (pending.isEmpty()) {
-          onCompleted?.invoke(OcrBatchSummary(0, 0, 0, 0))
-          return@withLock
+      } else {
+        emptyList()
+      }
+
+      val modelInstalled = semanticEngine.isModelInstalled()
+      val alreadyIndexed = if (modelInstalled && semanticDirty.get()) {
+        db.getEmbeddedMemeIds(SemanticSearchEngine.MODEL_ID)
+      } else {
+        emptySet()
+      }
+      val pendingSemantic = if (modelInstalled && semanticDirty.get()) {
+        allMemes.filter { it.id !in alreadyIndexed }
+      } else {
+        emptyList()
+      }
+
+      val next = IndexingPolicy.selectNextTask(
+        pendingOcrCount = if (allowOcr) pendingOcr.size else 0,
+        pendingSemanticCount = if (allowSemantic) pendingSemantic.size else 0,
+        semanticModelInstalled = modelInstalled,
+        autoIndexingEnabled = autoEnabled,
+        lowBatteryUnplugged = isLowBatteryUnplugged(),
+        allowWhenAutoDisabled = manualOcrOverride.get() || manualSemanticOverride.get()
+      )
+
+      when (next) {
+        IndexingPolicy.NextTask.PAUSED_DISABLED -> {
+          ocrDirty.set(false)
+          semanticDirty.set(false)
+          _indexingPauseReason.value = IndexingPauseReason.USER_DISABLED
+          pendingOcrCallback?.invoke(OcrBatchSummary(0, 0, 0, 0))
+          pendingOcrCallback = null
+          return true
         }
 
-        Log.i("MemeVaultOCR", "Starting offline Chinese OCR batch: total=${pending.size}, includeFailed=$includeFailed, includeEmpty=$includeEmpty")
-        _ocrProgress.value = OcrProgress(isRunning = true, completed = 0, total = pending.size)
-        var recognized = 0
-        var empty = 0
-        var failed = 0
-        var consecutiveFailed = 0
-        var firstError: String? = null
-        var processed = 0
-
-        for (meme in pending) {
-          coroutineContext.ensureActive()
-          val outcome = runOcrForSingle(meme)
-          processed++
-          if (outcome.isSuccess) {
-            consecutiveFailed = 0
-            val recognizedText = outcome.getOrNull().orEmpty()
-            if (recognizedText.isNotBlank()) {
-              recognized++
-              if (recognized <= 5 || recognized % 25 == 0) {
-                Log.i("MemeVaultOCR", "OCR hit #$recognized (memeId=${meme.id}): ${recognizedText.take(32)}")
-              }
-            } else {
-              empty++
-            }
-          } else {
-            failed++
-            consecutiveFailed++
-            if (firstError == null) {
-              firstError = outcome.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" }
-            }
-          }
-          _ocrProgress.value = OcrProgress(isRunning = true, completed = processed, total = pending.size)
-          if (processed % 10 == 0) {
-            reloadAll()
-          }
-          // Circuit-breaker: if the OCR engine itself fails 5 times straight, abort early rather than spinning
-          if (consecutiveFailed >= 5 && recognized == 0 && empty == 0) {
-            Log.e("MemeVaultOCR", "Circuit-breaker triggered after 5 consecutive OCR failures: $firstError")
-            break
-          }
+        IndexingPolicy.NextTask.PAUSED_LOW_BATTERY -> {
+          _indexingPauseReason.value = IndexingPauseReason.LOW_BATTERY
+          _ocrProgress.value = _ocrProgress.value.copy(isRunning = false)
+          _semanticState.value = _semanticState.value.copy(isIndexing = false)
+          return false
         }
-        reloadAll()
-        _ocrProgress.value = OcrProgress(isRunning = false, completed = processed, total = pending.size)
-        Log.i("MemeVaultOCR", "Finished OCR batch: scanned=$processed, recognized=$recognized, empty=$empty, failed=$failed, firstError=$firstError")
-        onCompleted?.invoke(OcrBatchSummary(processed, recognized, empty, failed, firstError))
+
+        IndexingPolicy.NextTask.IDLE -> {
+          ocrDirty.set(false)
+          ocrIncludeFailed.set(false)
+          ocrIncludeEmpty.set(false)
+          manualOcrOverride.set(false)
+          semanticDirty.set(false)
+          manualSemanticOverride.set(false)
+          _indexingPauseReason.value = IndexingPauseReason.NONE
+          if (modelInstalled) {
+            val vecs = db.getAllEmbeddings(SemanticSearchEngine.MODEL_ID)
+            _semanticEmbeddings.value = vecs
+            _semanticState.value = _semanticState.value.copy(
+              phase = SemanticModelPhase.READY,
+              indexedCount = vecs.size,
+              totalMemes = allMemes.size,
+              isIndexing = false,
+              indexCompleted = 0,
+              indexTotal = 0
+            )
+          }
+          pendingOcrCallback?.invoke(OcrBatchSummary(0, 0, 0, 0))
+          pendingOcrCallback = null
+          return true
+        }
+
+        IndexingPolicy.NextTask.OCR -> {
+          _indexingPauseReason.value = IndexingPauseReason.NONE
+          ocrDirty.set(false)
+          ocrIncludeFailed.set(false)
+          ocrIncludeEmpty.set(false)
+          val wasManual = manualOcrOverride.getAndSet(false)
+          val cb = pendingOcrCallback.also { pendingOcrCallback = null }
+          val pausedByBattery = runOcrDrainPass(
+            pending = pendingOcr,
+            yieldForUi = yieldForUi,
+            allowWhenAutoDisabled = wasManual,
+            onWorkerProgress = onWorkerProgress,
+            onCompleted = cb
+          )
+          if (pausedByBattery) return false
+        }
+
+        IndexingPolicy.NextTask.SEMANTIC -> {
+          _indexingPauseReason.value = IndexingPauseReason.NONE
+          semanticDirty.set(false)
+          val wasManual = manualSemanticOverride.getAndSet(false)
+          val pausedByBattery = runSemanticDrainPass(
+            allMemes = allMemes,
+            alreadyIndexed = alreadyIndexed,
+            pending = pendingSemantic,
+            yieldForUi = yieldForUi,
+            allowWhenAutoDisabled = wasManual,
+            onWorkerProgress = onWorkerProgress
+          )
+          if (pausedByBattery) return false
+        }
       }
     }
+    return true
+  }
+
+  private suspend fun runOcrDrainPass(
+    pending: List<MemeItem>,
+    yieldForUi: Boolean,
+    allowWhenAutoDisabled: Boolean,
+    onWorkerProgress: (suspend (stageLabel: String, done: Int, total: Int) -> Unit)?,
+    onCompleted: ((OcrBatchSummary) -> Unit)?
+  ): Boolean {
+    Log.i("MemeVaultOCR", "Starting offline Chinese OCR batch: total=${pending.size}, yieldForUi=$yieldForUi")
+    _ocrProgress.value = OcrProgress(isRunning = true, completed = 0, total = pending.size)
+    var recognized = 0
+    var empty = 0
+    var failed = 0
+    var consecutiveFailed = 0
+    var firstError: String? = null
+    var processed = 0
+    var pausedByBattery = false
+
+    try {
+      for (meme in pending) {
+        coroutineContext.ensureActive()
+        if (!allowWhenAutoDisabled && !preferences.settings.value.autoBackgroundIndexing) {
+          _indexingPauseReason.value = IndexingPauseReason.USER_DISABLED
+          break
+        }
+        if (processed % 5 == 0 && isLowBatteryUnplugged()) {
+          _indexingPauseReason.value = IndexingPauseReason.LOW_BATTERY
+          ocrDirty.set(true)
+          pausedByBattery = true
+          break
+        }
+        if (yieldForUi) awaitUiIdle()
+
+        val outcome = runOcrForSingle(meme)
+        processed++
+        if (outcome.isSuccess) {
+          consecutiveFailed = 0
+          val recognizedText = outcome.getOrNull().orEmpty()
+          if (recognizedText.isNotBlank()) {
+            recognized++
+            if (recognized <= 5 || recognized % 25 == 0) {
+              Log.i("MemeVaultOCR", "OCR hit #$recognized (memeId=${meme.id}): ${recognizedText.take(32)}")
+            }
+          } else {
+            empty++
+          }
+        } else {
+          failed++
+          consecutiveFailed++
+          if (firstError == null) {
+            firstError = outcome.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" }
+          }
+        }
+        _ocrProgress.value = OcrProgress(isRunning = true, completed = processed, total = pending.size)
+        onWorkerProgress?.invoke("正在离线构建 OCR 索引", processed, pending.size)
+        if (processed % 10 == 0) {
+          reloadAll()
+        }
+        if (consecutiveFailed >= 5 && recognized == 0 && empty == 0) {
+          Log.e("MemeVaultOCR", "Circuit-breaker triggered after 5 consecutive OCR failures: $firstError")
+          break
+        }
+      }
+      reloadAll()
+    } finally {
+      _ocrProgress.value = OcrProgress(isRunning = false, completed = processed, total = pending.size)
+    }
+
+    Log.i("MemeVaultOCR", "Finished OCR batch: scanned=$processed, recognized=$recognized, empty=$empty, failed=$failed, firstError=$firstError")
+    onCompleted?.invoke(OcrBatchSummary(processed, recognized, empty, failed, firstError))
+    return pausedByBattery
+  }
+
+  private suspend fun runSemanticDrainPass(
+    allMemes: List<MemeItem>,
+    alreadyIndexed: Set<Long>,
+    pending: List<MemeItem>,
+    yieldForUi: Boolean,
+    allowWhenAutoDisabled: Boolean,
+    onWorkerProgress: (suspend (stageLabel: String, done: Int, total: Int) -> Unit)?
+  ): Boolean {
+    if (!semanticEngine.isModelInstalled()) return false
+    val liveCache = _semanticEmbeddings.value.toMutableMap()
+    if (liveCache.size < alreadyIndexed.size) {
+      liveCache.putAll(db.getAllEmbeddings(SemanticSearchEngine.MODEL_ID))
+    }
+
+    _semanticState.value = _semanticState.value.copy(
+      phase = SemanticModelPhase.READY,
+      totalMemes = allMemes.size,
+      indexedCount = liveCache.size,
+      isIndexing = true,
+      indexCompleted = 0,
+      indexTotal = pending.size
+    )
+
+    var processed = 0
+    var pausedByBattery = false
+    try {
+      for ((idx, meme) in pending.withIndex()) {
+        coroutineContext.ensureActive()
+        if (!semanticEngine.isModelInstalled()) break
+        if (!allowWhenAutoDisabled && !preferences.settings.value.autoBackgroundIndexing) {
+          _indexingPauseReason.value = IndexingPauseReason.USER_DISABLED
+          break
+        }
+        // Preempt heavy CLIP immediately if fresh OCR items arrived mid-scan; remaining CLIP resumes right after!
+        if (ocrDirty.get()) {
+          semanticDirty.set(true)
+          break
+        }
+        if (idx % 4 == 0 && isLowBatteryUnplugged()) {
+          _indexingPauseReason.value = IndexingPauseReason.LOW_BATTERY
+          semanticDirty.set(true)
+          pausedByBattery = true
+          break
+        }
+        if (yieldForUi) awaitUiIdle()
+
+        val vec = semanticEngine.encodeImage(fileFor(meme))
+        processed++
+        if (vec != null) {
+          db.upsertMemeEmbedding(meme.id, SemanticSearchEngine.MODEL_ID, vec)
+          liveCache[meme.id] = vec
+          if (processed % 4 == 0 || idx == pending.lastIndex) {
+            _semanticEmbeddings.value = HashMap(liveCache)
+          }
+        }
+        _semanticState.value = _semanticState.value.copy(
+          indexedCount = liveCache.size,
+          totalMemes = allMemes.size,
+          isIndexing = true,
+          indexCompleted = processed,
+          indexTotal = pending.size
+        )
+        onWorkerProgress?.invoke("正在离线构建视觉索引", processed, pending.size)
+      }
+      _semanticEmbeddings.value = HashMap(liveCache)
+    } finally {
+      _semanticState.value = _semanticState.value.copy(
+        indexedCount = liveCache.size,
+        totalMemes = allMemes.size,
+        isIndexing = false,
+        indexCompleted = processed,
+        indexTotal = pending.size,
+        statusDetail = null
+      )
+    }
+    return pausedByBattery
   }
 
   fun setSemanticModelChannel(channel: SemanticModelChannel) {
@@ -862,10 +1200,13 @@ class MemeRepository(val appContext: Context) {
   fun deleteSemanticModel() {
     semanticDownloadJob?.cancel()
     semanticDownloadJob = null
-    semanticIndexJob?.cancel()
-    semanticIndexJob = null
+    foregroundIndexJob?.cancel()
+    foregroundIndexJob = null
+    BackgroundIndexWorker.cancel(appContext)
+    semanticDirty.set(false)
+    manualSemanticOverride.set(false)
     scope.launch {
-      semanticMutex.withLock {
+      indexingMutex.withLock {
         semanticEngine.deleteModel()
         db.deleteEmbeddingsForModel(SemanticSearchEngine.MODEL_ID)
         synchronized(queryVectorCache) { queryVectorCache.clear() }
@@ -888,85 +1229,24 @@ class MemeRepository(val appContext: Context) {
 
   fun reindexAllSemantic() {
     if (!semanticEngine.isModelInstalled()) return
-    semanticIndexJob?.cancel()
+    foregroundIndexJob?.cancel()
+    foregroundIndexJob = null
+    BackgroundIndexWorker.cancel(appContext)
     scope.launch {
-      semanticMutex.withLock {
+      indexingMutex.withLock {
         db.deleteEmbeddingsForModel(SemanticSearchEngine.MODEL_ID)
         _semanticEmbeddings.value = emptyMap()
         _semanticState.value = _semanticState.value.copy(indexedCount = 0)
       }
-      schedulePendingSemanticIndexing()
+      schedulePendingSemanticIndexing(manual = true)
     }
   }
 
-  fun schedulePendingSemanticIndexing() {
+  fun schedulePendingSemanticIndexing(manual: Boolean = false) {
     if (!semanticEngine.isModelInstalled()) return
-    if (semanticIndexJob?.isActive == true) return
-    semanticIndexJob = scope.launch {
-      semanticMutex.withLock {
-        if (!semanticEngine.isModelInstalled()) return@withLock
-        val allMemes = db.getAllMemes()
-        val alreadyIndexed = db.getEmbeddedMemeIds(SemanticSearchEngine.MODEL_ID)
-        val pending = allMemes.filter { it.id !in alreadyIndexed }
-        if (pending.isEmpty()) {
-          val vecs = db.getAllEmbeddings(SemanticSearchEngine.MODEL_ID)
-          _semanticEmbeddings.value = vecs
-          _semanticState.value = _semanticState.value.copy(
-            phase = SemanticModelPhase.READY,
-            indexedCount = vecs.size,
-            totalMemes = allMemes.size,
-            isIndexing = false,
-            indexCompleted = 0,
-            indexTotal = 0
-          )
-          return@withLock
-        }
-
-        val liveCache = _semanticEmbeddings.value.toMutableMap()
-        if (liveCache.size < alreadyIndexed.size) {
-          liveCache.putAll(db.getAllEmbeddings(SemanticSearchEngine.MODEL_ID))
-        }
-
-        _semanticState.value = _semanticState.value.copy(
-          phase = SemanticModelPhase.READY,
-          totalMemes = allMemes.size,
-          indexedCount = liveCache.size,
-          isIndexing = true,
-          indexCompleted = 0,
-          indexTotal = pending.size
-        )
-
-        pending.forEachIndexed { idx, meme ->
-          coroutineContext.ensureActive()
-          val vec = semanticEngine.encodeImage(fileFor(meme))
-          if (vec != null) {
-            db.upsertMemeEmbedding(meme.id, SemanticSearchEngine.MODEL_ID, vec)
-            liveCache[meme.id] = vec
-            // Publish updated cache periodically so semantic search starts working immediately during indexing
-            if ((idx + 1) % 4 == 0 || idx == pending.lastIndex) {
-              _semanticEmbeddings.value = HashMap(liveCache)
-            }
-          }
-          _semanticState.value = _semanticState.value.copy(
-            indexedCount = liveCache.size,
-            totalMemes = allMemes.size,
-            isIndexing = true,
-            indexCompleted = idx + 1,
-            indexTotal = pending.size
-          )
-        }
-
-        _semanticEmbeddings.value = HashMap(liveCache)
-        _semanticState.value = _semanticState.value.copy(
-          indexedCount = liveCache.size,
-          totalMemes = allMemes.size,
-          isIndexing = false,
-          indexCompleted = pending.size,
-          indexTotal = pending.size,
-          statusDetail = null
-        )
-      }
-    }
+    semanticDirty.set(true)
+    if (manual) manualSemanticOverride.set(true)
+    triggerForegroundIndexingLoop()
   }
 
   /**

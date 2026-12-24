@@ -301,6 +301,7 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
       onOpenSettings = { viewModel.openSettings() },
       onOpenUpdateDialog = { viewModel.openUpdateDialog() },
       onCompactWindowChanged = { viewModel.setCompactWindowMode(it) },
+      onScrollingChanged = { viewModel.setUiScrolling(it) },
       onOpenNewCollection = { viewModel.setShowNewCollectionDialog(true) },
       onShareCollection = { col -> viewModel.shareCollectionAsZip(context, col) },
       onClearSelection = { viewModel.clearSelection() },
@@ -450,6 +451,7 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
               onConvertStaticGifChange = { viewModel.updateConvertStaticToRealGif(it) },
               onAnimateGifsChange = { viewModel.updateAnimateGridGifs(it) },
               onAutoCheckUpdatesChange = { viewModel.updateAutoCheckUpdates(it) },
+              onAutoBackgroundIndexingChange = { viewModel.updateAutoBackgroundIndexing(it) },
               onCheckUpdate = { viewModel.checkForAppUpdate(manual = true) },
               onOpenUpdateDialog = { viewModel.openUpdateDialog() },
               onOpenReleasesPage = { viewModel.openReleasesInBrowser(context) },
@@ -629,6 +631,7 @@ private fun GalleryHomeScreen(
   onOpenSettings: () -> Unit,
   onOpenUpdateDialog: () -> Unit,
   onCompactWindowChanged: (Boolean) -> Unit,
+  onScrollingChanged: (Boolean) -> Unit,
   onOpenNewCollection: () -> Unit,
   onShareCollection: (com.example.memevault.data.MemeCollection) -> Unit,
   onClearSelection: () -> Unit,
@@ -679,7 +682,7 @@ private fun GalleryHomeScreen(
       }
   }
 
-  // Pause grid GIF animation whenever an overlay covers the gallery OR while the user is actively scrolling
+  // Pause grid GIF animation AND yield background OCR/CLIP indexing while actively scrolling (120Hz guard)
   var scrollSettled by remember { mutableStateOf(true) }
   LaunchedEffect(gridState) {
     snapshotFlow { gridState.isScrollInProgress }
@@ -687,9 +690,11 @@ private fun GalleryHomeScreen(
       .collectLatest { scrolling ->
         if (scrolling) {
           scrollSettled = false
+          onScrollingChanged(true)
         } else {
           delay(180L)
           scrollSettled = true
+          onScrollingChanged(false)
         }
       }
   }
