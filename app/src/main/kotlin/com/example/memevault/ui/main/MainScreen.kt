@@ -1035,33 +1035,33 @@ private fun GalleryHomeScreen(
             Row(
               modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = if (isCompactWindow) 7.dp else 9.dp),
+                .padding(horizontal = 14.dp, vertical = if (isCompactWindow) 8.dp else 11.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.SpaceBetween
             ) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f)
               ) {
                 Surface(
                   shape = CircleShape,
                   color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(if (isCompactWindow) 24.dp else 28.dp)
+                  modifier = Modifier.size(if (isCompactWindow) 28.dp else 32.dp)
                 ) {
                   Box(contentAlignment = Alignment.Center) {
                     Icon(
                       Icons.Outlined.SystemUpdate,
                       contentDescription = null,
                       tint = MaterialTheme.colorScheme.onPrimary,
-                      modifier = Modifier.size(if (isCompactWindow) 14.dp else 16.dp)
+                      modifier = Modifier.size(if (isCompactWindow) 16.dp else 18.dp)
                     )
                   }
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                   Text(
                     text = "发现新版本 ${latestUpdate.tagName}",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = if (isCompactWindow) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
@@ -1069,8 +1069,8 @@ private fun GalleryHomeScreen(
                   )
                   Text(
                     text = updateSummary,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.84f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                   )
@@ -1081,13 +1081,13 @@ private fun GalleryHomeScreen(
                 color = MaterialTheme.colorScheme.onPrimaryContainer
               ) {
                 Row(
-                  modifier = Modifier.padding(start = 9.dp, end = 5.dp, top = 4.dp, bottom = 4.dp),
+                  modifier = Modifier.padding(start = 11.dp, end = 7.dp, top = 6.dp, bottom = 6.dp),
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(1.dp)
+                  horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                   Text(
                     text = "查看",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primaryContainer
                   )
@@ -1095,7 +1095,7 @@ private fun GalleryHomeScreen(
                     Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(16.dp)
                   )
                 }
               }

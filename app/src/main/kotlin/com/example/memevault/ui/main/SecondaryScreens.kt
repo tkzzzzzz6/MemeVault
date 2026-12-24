@@ -71,9 +71,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
@@ -1434,118 +1440,136 @@ fun AppUpdateDialog(
   val noteSections = remember(release.changelog) { AppUpdateEngine.parseReleaseNotes(release.changelog) }
   val publishedDate = remember(release.publishedAt) { AppUpdateEngine.formatPublishedDate(release.publishedAt) }
 
-  AlertDialog(
+  Dialog(
     onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    shape = RoundedCornerShape(28.dp),
-    title = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+    properties = DialogProperties(usePlatformDefaultWidth = false)
+  ) {
+    Surface(
+      shape = RoundedCornerShape(28.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      tonalElevation = 6.dp,
+      modifier = Modifier
+        .fillMaxWidth(0.92f)
+        .widthIn(max = 460.dp)
+        .padding(vertical = 20.dp)
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+      ) {
+        // Header: icon + title + date + version pill + compact meta pills
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f)
+            horizontalArrangement = Arrangement.SpaceBetween
           ) {
-            Surface(
-              shape = CircleShape,
-              color = MaterialTheme.colorScheme.primaryContainer,
-              modifier = Modifier.size(36.dp)
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+              modifier = Modifier.weight(1f)
             ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  Icons.Outlined.SystemUpdate,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                  modifier = Modifier.size(20.dp)
+              Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(42.dp)
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    Icons.Outlined.SystemUpdate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
+                  )
+                }
+              }
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                  text = "发现新版本",
+                  style = MaterialTheme.typography.titleLarge,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurface
+                )
+                val sub = buildList {
+                  if (publishedDate.isNotEmpty()) add(publishedDate)
+                  add("官方正式版")
+                }.joinToString(" · ")
+                Text(
+                  text = sub,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
               }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-              Text("发现新版本", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-              val sub = buildList {
-                if (publishedDate.isNotEmpty()) add(publishedDate)
-                add("官方正式版")
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+              Text(
+                text = release.tagName,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+              )
+            }
+          }
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+              Text(
+                text = "${updateState.currentVersion.displayVersion} → ${release.tagName}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+              )
+            }
+            if (abiTag == "arm64-v8a" || release.apkSizeBytes > 0L) {
+              val sizeLabel = buildList {
+                if (abiTag == "arm64-v8a") add("arm64 精简包")
+                if (release.apkSizeBytes > 0L) add(AppUpdateEngine.formatBytes(release.apkSizeBytes))
               }.joinToString(" · ")
+              Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Text(
+                  text = sizeLabel,
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+              }
+            }
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
               Text(
-                text = sub,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = release.sourceLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
               )
             }
           }
-          Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-            Text(
-              text = release.tagName,
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onPrimaryContainer,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-            )
-          }
         }
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-          Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-            Text(
-              text = "${updateState.currentVersion.displayVersion} → ${release.tagName}",
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.Medium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-            )
-          }
-          if (abiTag == "arm64-v8a" || release.apkSizeBytes > 0L) {
-            val sizeLabel = buildList {
-              if (abiTag == "arm64-v8a") add("arm64 精简包")
-              if (release.apkSizeBytes > 0L) add(AppUpdateEngine.formatBytes(release.apkSizeBytes))
-            }.joinToString(" · ")
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-              Text(
-                text = sizeLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-              )
-            }
-          }
-          Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-            Text(
-              text = release.sourceLabel,
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-            )
-          }
-        }
-      }
-    },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Style 1: Structured Emoji-Free Release Notes (Semantic Tonal Pill + Segmented Cards + Ordered List)
+
+        // Style 1: Spacious Emoji-Free Release Notes (Semantic Tonal Pill + Segmented Cards + Ordered List)
         Column(
           modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 260.dp)
+            .heightIn(max = 360.dp)
             .verticalScroll(rememberScrollState()),
-          verticalArrangement = Arrangement.spacedBy(4.dp)
+          verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
           if (noteSections.isEmpty()) {
             Surface(
-              shape = RoundedCornerShape(16.dp),
+              shape = RoundedCornerShape(18.dp),
               color = MaterialTheme.colorScheme.surfaceContainerLow,
               modifier = Modifier.fillMaxWidth()
             ) {
               Text(
                 text = "包含体验优化与常规问题修复。",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(12.dp)
+                modifier = Modifier.padding(14.dp)
               )
             }
           } else {
@@ -1712,87 +1736,170 @@ fun AppUpdateDialog(
 
           else -> Unit
         }
-      }
-    },
-    confirmButton = {
-      when (phase) {
-        UpdatePhase.DOWNLOADING -> {
-          FilledTonalButton(onClick = onDismiss, shape = CircleShape) {
-            Text("后台下载")
-          }
-        }
-        UpdatePhase.VERIFYING -> {
-          Button(onClick = {}, enabled = false, shape = CircleShape) {
-            Text("校验中…")
-          }
-        }
-        UpdatePhase.READY_TO_INSTALL -> {
-          Button(onClick = onInstallNow, shape = CircleShape) {
-            Text("立即安装")
-          }
-        }
-        UpdatePhase.NEEDS_INSTALL_PERMISSION -> {
-          Button(onClick = onInstallNow, shape = CircleShape) {
-            Text("前往授权安装")
-          }
-        }
-        UpdatePhase.SIGNING_MISMATCH -> {
-          Button(onClick = onOpenInBrowser, shape = CircleShape) {
-            Text("打开 Releases")
-          }
-        }
-        UpdatePhase.ERROR -> {
-          if (updateState.downloadChannel == UpdateDownloadChannel.DIRECT) {
-            Button(onClick = onRetryWithMirror, shape = CircleShape) {
-              Text("国内加速重试")
+
+        // Spacious mobile-friendly action bar: full-width primary CTA + secondary actions row
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          when (phase) {
+            UpdatePhase.DOWNLOADING -> {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                FilledTonalButton(
+                  onClick = onDismiss,
+                  shape = CircleShape,
+                  modifier = Modifier.weight(1f).height(46.dp)
+                ) {
+                  Text("后台下载", style = MaterialTheme.typography.labelLarge)
+                }
+                TextButton(
+                  onClick = onCancelDownload,
+                  modifier = Modifier.height(46.dp)
+                ) {
+                  Text("取消下载", style = MaterialTheme.typography.labelLarge)
+                }
+              }
             }
-          } else {
-            Button(onClick = onStartDownload, shape = CircleShape) {
-              Text("重试下载")
+            UpdatePhase.VERIFYING -> {
+              Button(
+                onClick = {},
+                enabled = false,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+              ) {
+                Text("正在校验 SHA-256…", style = MaterialTheme.typography.labelLarge)
+              }
             }
-          }
-        }
-        else -> {
-          if (updateState.awaitingMeteredConfirm) {
-            Button(onClick = onConfirmMeteredDownload, shape = CircleShape) {
-              Text("继续流量下载")
+            UpdatePhase.READY_TO_INSTALL -> {
+              Button(
+                onClick = onInstallNow,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+              ) {
+                Text("立即安装", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+              }
+              TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+              ) {
+                Text("稍后安装", style = MaterialTheme.typography.labelMedium)
+              }
             }
-          } else {
-            Button(onClick = onStartDownload, shape = CircleShape) {
-              Text("立即更新")
+            UpdatePhase.NEEDS_INSTALL_PERMISSION -> {
+              Button(
+                onClick = onInstallNow,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+              ) {
+                Text("前往授权安装", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+              }
+              TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+              ) {
+                Text("关闭", style = MaterialTheme.typography.labelMedium)
+              }
             }
-          }
-        }
-      }
-    },
-    dismissButton = {
-      when {
-        phase == UpdatePhase.DOWNLOADING -> {
-          TextButton(onClick = onCancelDownload) { Text("取消下载") }
-        }
-        phase == UpdatePhase.VERIFYING -> Unit
-        updateState.awaitingMeteredConfirm -> {
-          TextButton(onClick = onDismissMeteredPrompt) { Text("暂不下载") }
-        }
-        phase == UpdatePhase.SIGNING_MISMATCH || phase == UpdatePhase.READY_TO_INSTALL || phase == UpdatePhase.NEEDS_INSTALL_PERMISSION -> {
-          TextButton(onClick = onDismiss) { Text("关闭") }
-        }
-        phase == UpdatePhase.ERROR -> {
-          Row {
-            TextButton(onClick = onOpenInBrowser) { Text("浏览器下载") }
-            TextButton(onClick = onDismiss) { Text("关闭") }
-          }
-        }
-        else -> {
-          Row {
-            TextButton(onClick = onIgnoreVersion) { Text("忽略此版") }
-            TextButton(onClick = onOpenInBrowser) { Text("浏览器") }
-            TextButton(onClick = onSnoozeUpdate) { Text("稍后再说") }
+            UpdatePhase.SIGNING_MISMATCH -> {
+              Button(
+                onClick = onOpenInBrowser,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+              ) {
+                Text("打开 Releases 页面", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+              }
+              TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+              ) {
+                Text("关闭", style = MaterialTheme.typography.labelMedium)
+              }
+            }
+            UpdatePhase.ERROR -> {
+              Button(
+                onClick = if (updateState.downloadChannel == UpdateDownloadChannel.DIRECT) onRetryWithMirror else onStartDownload,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+              ) {
+                Text(
+                  text = if (updateState.downloadChannel == UpdateDownloadChannel.DIRECT) "国内加速重试" else "重试下载",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.SemiBold
+                )
+              }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+              ) {
+                TextButton(onClick = onOpenInBrowser) { Text("浏览器下载", style = MaterialTheme.typography.labelMedium) }
+                TextButton(onClick = onDismiss) { Text("关闭", style = MaterialTheme.typography.labelMedium) }
+              }
+            }
+            else -> {
+              if (updateState.awaitingMeteredConfirm) {
+                Button(
+                  onClick = onConfirmMeteredDownload,
+                  shape = CircleShape,
+                  modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                  Text("继续使用流量下载", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                }
+                TextButton(
+                  onClick = onDismissMeteredPrompt,
+                  modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                  Text("暂不下载", style = MaterialTheme.typography.labelMedium)
+                }
+              } else {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                  Button(
+                    onClick = onStartDownload,
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                  ) {
+                    Text("立即更新", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                  }
+                  FilledTonalButton(
+                    onClick = onSnoozeUpdate,
+                    shape = CircleShape,
+                    modifier = Modifier.height(48.dp)
+                  ) {
+                    Text("稍后再说", style = MaterialTheme.typography.labelLarge)
+                  }
+                }
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  TextButton(onClick = onOpenInBrowser) {
+                    Text(
+                      text = "前往浏览器查看",
+                      style = MaterialTheme.typography.labelMedium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                  }
+                  TextButton(onClick = onIgnoreVersion) {
+                    Text(
+                      text = "忽略此版本",
+                      style = MaterialTheme.typography.labelMedium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                  }
+                }
+              }
+            }
           }
         }
       }
     }
-  )
+  }
 }
 
 @Composable
@@ -1831,8 +1938,8 @@ private fun ReleaseNoteSectionCard(
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 12.dp, vertical = 10.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp)
+        .padding(horizontal = 15.dp, vertical = 13.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1842,20 +1949,22 @@ private fun ReleaseNoteSectionCard(
         Surface(shape = CircleShape, color = badgeBg) {
           Text(
             text = section.category.badgeLabel,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = badgeFg,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.5.dp)
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 3.5.dp)
           )
         }
         Text(
           text = "${section.items.size} 项",
-          style = MaterialTheme.typography.labelSmall,
+          style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
       }
 
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      val scopeColor = MaterialTheme.colorScheme.onSurfaceVariant
+      val bodyColor = MaterialTheme.colorScheme.onSurface
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         section.items.forEachIndexed { idx, item ->
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1864,43 +1973,30 @@ private fun ReleaseNoteSectionCard(
           ) {
             Text(
               text = "${idx + 1}.",
-              style = MaterialTheme.typography.labelSmall,
+              fontSize = 14.5.sp,
+              lineHeight = 22.sp,
               fontWeight = FontWeight.SemiBold,
               color = numberTint,
-              modifier = Modifier
-                .widthIn(min = 18.dp)
-                .padding(top = 1.dp)
+              modifier = Modifier.widthIn(min = 22.dp)
             )
-            Column(
-              modifier = Modifier.weight(1f),
-              verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-              Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-              ) {
+            val annotated = remember(item, scopeColor, bodyColor) {
+              buildAnnotatedString {
                 if (!item.scopeLabel.isNullOrBlank()) {
-                  Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest
-                  ) {
-                    Text(
-                      text = item.scopeLabel,
-                      style = MaterialTheme.typography.labelSmall,
-                      fontWeight = FontWeight.Medium,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                    )
+                  withStyle(SpanStyle(color = scopeColor, fontWeight = FontWeight.SemiBold)) {
+                    append("[${item.scopeLabel}] ")
                   }
                 }
-                Text(
-                  text = item.description,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.weight(1f)
-                )
+                withStyle(SpanStyle(color = bodyColor)) {
+                  append(item.description)
+                }
               }
             }
+            Text(
+              text = annotated,
+              fontSize = 14.5.sp,
+              lineHeight = 22.sp,
+              modifier = Modifier.weight(1f)
+            )
           }
         }
       }
