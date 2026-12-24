@@ -2,16 +2,23 @@
 -keep class net.sourceforge.pinyin4j.** { *; }
 -dontwarn net.sourceforge.pinyin4j.**
 
-# Keep ML Kit & Google Play Services ComponentRegistrar constructors intact under R8
--keep class com.google.mlkit.**.*Registrar {
-  public <init>();
-}
--keep class com.google.firebase.components.ComponentRegistrar
+# Keep ML Kit Bundled Chinese OCR, VisionKit JNI/Proto, Dynamite & ComponentRegistrars intact under R8 Full Mode
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.libraries.vision.visionkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_common.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_text_common.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_text_bundled_common.** { *; }
+-keep class com.google.android.gms.dynamite.** { *; }
+-keep class com.google.firebase.components.ComponentRegistrar { *; }
 -keepclassmembers class * implements com.google.firebase.components.ComponentRegistrar {
   public <init>();
 }
+-keepclasseswithmembernames class * {
+  native <methods>;
+}
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**
+-dontwarn com.google.android.libraries.vision.**
 -dontwarn java.lang.invoke.StringConcatFactory
 
 # Keep Okio / Coil optional JVM references

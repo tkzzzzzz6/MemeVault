@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.core.content.FileProvider
 import com.example.memevault.engine.ChatAppMediaImporter
 import com.example.memevault.engine.GitHubMemePackSource
@@ -147,7 +148,8 @@ class MemeRepository(val appContext: Context) {
           }
         }
       }
-      schedulePendingOcr()
+      // Auto-retry any previously failed OCR items once per launch (e.g. after upgrading from an older build)
+      schedulePendingOcr(includeFailed = true)
       if (semanticEngine.isModelInstalled()) {
         val loaded = db.getAllEmbeddings(SemanticSearchEngine.MODEL_ID)
         _semanticEmbeddings.value = loaded
@@ -708,25 +710,83 @@ class MemeRepository(val appContext: Context) {
     }
   }
 
-  fun schedulePendingOcr(includeFailed: Boolean = false) {
+  data class OcrBatchSummary(
+    val scanned: Int,
+    val recognized: Int,
+    val empty: Int,
+    val failed: Int,
+    val firstError: String? = null
+  )
+
+  fun schedulePendingOcr(
+    includeFailed: Boolean = false,
+    includeEmpty: Boolean = false,
+    onCompleted: ((OcrBatchSummary) -> Unit)? = null
+  ) {
     if (semanticEngine.isModelInstalled()) {
       schedulePendingSemanticIndexing()
     }
     if (ocrJob?.isActive == true) return
     ocrJob = scope.launch {
       ocrMutex.withLock {
-        val pending = db.getAllMemes().filter {
-          it.ocrStatus == OcrStatus.PENDING || (includeFailed && it.ocrStatus == OcrStatus.FAILED)
+        val pending = db.getAllMemes().filter { meme ->
+          when (meme.ocrStatus) {
+            OcrStatus.PENDING -> true
+            OcrStatus.FAILED -> includeFailed
+            OcrStatus.EMPTY -> includeEmpty && meme.ocrText.isBlank()
+            OcrStatus.DONE -> false
+          }
         }
-        if (pending.isEmpty()) return@withLock
+        if (pending.isEmpty()) {
+          onCompleted?.invoke(OcrBatchSummary(0, 0, 0, 0))
+          return@withLock
+        }
 
+        Log.i("MemeVaultOCR", "Starting offline Chinese OCR batch: total=${pending.size}, includeFailed=$includeFailed, includeEmpty=$includeEmpty")
         _ocrProgress.value = OcrProgress(isRunning = true, completed = 0, total = pending.size)
-        pending.forEachIndexed { idx, meme ->
-          runOcrForSingle(meme)
-          _ocrProgress.value = OcrProgress(isRunning = true, completed = idx + 1, total = pending.size)
+        var recognized = 0
+        var empty = 0
+        var failed = 0
+        var consecutiveFailed = 0
+        var firstError: String? = null
+        var processed = 0
+
+        for (meme in pending) {
+          coroutineContext.ensureActive()
+          val outcome = runOcrForSingle(meme)
+          processed++
+          if (outcome.isSuccess) {
+            consecutiveFailed = 0
+            val recognizedText = outcome.getOrNull().orEmpty()
+            if (recognizedText.isNotBlank()) {
+              recognized++
+              if (recognized <= 5 || recognized % 25 == 0) {
+                Log.i("MemeVaultOCR", "OCR hit #$recognized (memeId=${meme.id}): ${recognizedText.take(32)}")
+              }
+            } else {
+              empty++
+            }
+          } else {
+            failed++
+            consecutiveFailed++
+            if (firstError == null) {
+              firstError = outcome.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" }
+            }
+          }
+          _ocrProgress.value = OcrProgress(isRunning = true, completed = processed, total = pending.size)
+          if (processed % 10 == 0) {
+            reloadAll()
+          }
+          // Circuit-breaker: if the OCR engine itself fails 5 times straight, abort early rather than spinning
+          if (consecutiveFailed >= 5 && recognized == 0 && empty == 0) {
+            Log.e("MemeVaultOCR", "Circuit-breaker triggered after 5 consecutive OCR failures: $firstError")
+            break
+          }
         }
         reloadAll()
-        _ocrProgress.value = OcrProgress(isRunning = false, completed = pending.size, total = pending.size)
+        _ocrProgress.value = OcrProgress(isRunning = false, completed = processed, total = pending.size)
+        Log.i("MemeVaultOCR", "Finished OCR batch: scanned=$processed, recognized=$recognized, empty=$empty, failed=$failed, firstError=$firstError")
+        onCompleted?.invoke(OcrBatchSummary(processed, recognized, empty, failed, firstError))
       }
     }
   }
@@ -932,14 +992,15 @@ class MemeRepository(val appContext: Context) {
     )
   }
 
-  suspend fun reRunOcrForMeme(memeId: Long): String = withContext(Dispatchers.IO) {
-    val meme = _memes.value.firstOrNull { it.id == memeId } ?: return@withContext ""
-    val text = runOcrForSingle(meme)
+  suspend fun reRunOcrForMeme(memeId: Long): Result<String> = withContext(Dispatchers.IO) {
+    val meme = _memes.value.firstOrNull { it.id == memeId }
+      ?: return@withContext Result.failure(IllegalArgumentException("未找到对应表情"))
+    val outcome = runOcrForSingle(meme)
     reloadAll()
-    text
+    outcome
   }
 
-  private suspend fun runOcrForSingle(meme: MemeItem): String {
+  private suspend fun runOcrForSingle(meme: MemeItem): Result<String> {
     val file = fileFor(meme)
     val res = ocrEngine.recognizeText(file)
     return if (res.isSuccess) {
@@ -952,7 +1013,7 @@ class MemeRepository(val appContext: Context) {
         pinyinInitials = py.initials,
         status = if (text.isNotBlank()) OcrStatus.DONE else OcrStatus.EMPTY
       )
-      text
+      Result.success(text)
     } else {
       db.updateOcrAndPinyin(
         memeId = meme.id,
@@ -961,7 +1022,7 @@ class MemeRepository(val appContext: Context) {
         pinyinInitials = meme.pinyinInitials,
         status = OcrStatus.FAILED
       )
-      ""
+      Result.failure(res.exceptionOrNull() ?: IllegalStateException("离线 OCR 引擎异常"))
     }
   }
 

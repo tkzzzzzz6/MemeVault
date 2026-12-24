@@ -849,18 +849,40 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   fun reRunOcrSingle(memeId: Long) {
     viewModelScope.launch {
       _messages.tryEmit("正在离线 OCR 重新识别…")
-      val text = repo.reRunOcrForMeme(memeId)
-      if (text.isNotBlank()) {
-        _messages.tryEmit("识别成功：$text")
+      val res = repo.reRunOcrForMeme(memeId)
+      if (res.isSuccess) {
+        val text = res.getOrNull().orEmpty()
+        if (text.isNotBlank()) {
+          _messages.tryEmit("识别成功：$text")
+        } else {
+          _messages.tryEmit("未识别到明显文字，可手动添加情绪标签")
+        }
       } else {
-        _messages.tryEmit("未识别到明显文字，可手动添加情绪标签")
+        val reason = res.exceptionOrNull()?.message ?: "引擎初始化失败"
+        _messages.tryEmit("离线 OCR 失败：$reason")
       }
     }
   }
 
   fun reScanAllOcr() {
-    repo.schedulePendingOcr(includeFailed = true)
-    _messages.tryEmit("已启动后台离线 OCR 扫描")
+    if (uiState.value.ocrProgress.isRunning) {
+      _messages.tryEmit("后台离线 OCR 正在扫描中…")
+      return
+    }
+    _messages.tryEmit("已启动后台离线中文 OCR 全量重扫…")
+    repo.schedulePendingOcr(includeFailed = true, includeEmpty = true) { summary ->
+      val msg = when {
+        summary.scanned == 0 -> "所有表情均已包含文字索引，无需重扫"
+        summary.failed > 0 && summary.recognized == 0 && summary.empty == 0 ->
+          "离线 OCR 引擎异常（${summary.firstError ?: "请检查日志"}）"
+        else -> buildString {
+          append("离线 OCR 完成：识别出文字 ${summary.recognized} 张")
+          if (summary.empty > 0) append("，无明显文字 ${summary.empty} 张")
+          if (summary.failed > 0) append("，失败 ${summary.failed} 张")
+        }
+      }
+      _messages.tryEmit(msg)
+    }
   }
 
   fun deleteMeme(memeId: Long) {
