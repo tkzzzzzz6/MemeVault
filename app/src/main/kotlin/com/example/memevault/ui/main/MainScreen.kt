@@ -283,6 +283,7 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
       onOpenSettings = { viewModel.openSettings() },
       onOpenUpdateDialog = { viewModel.openUpdateDialog() },
       onOpenNewCollection = { viewModel.setShowNewCollectionDialog(true) },
+      onShareCollection = { col -> viewModel.shareCollectionAsZip(context, col) },
       onClearSelection = { viewModel.clearSelection() },
       onSelectAll = { viewModel.selectAllVisible() },
       onBatchAddCollection = { viewModel.setShowBatchCollectionDialog(true) },
@@ -402,6 +403,7 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
             MemePlazaScreen(
               repos = state.boundRepos,
               importedCountByRepoId = state.packImportedCounts,
+              newPackIds = state.newPlazaPackIds,
               registryState = state.registryState,
               syncProgress = state.repoSyncProgress,
               isImporting = state.isImporting,
@@ -603,6 +605,7 @@ private fun GalleryHomeScreen(
   onOpenSettings: () -> Unit,
   onOpenUpdateDialog: () -> Unit,
   onOpenNewCollection: () -> Unit,
+  onShareCollection: (com.example.memevault.data.MemeCollection) -> Unit,
   onClearSelection: () -> Unit,
   onSelectAll: () -> Unit,
   onBatchAddCollection: () -> Unit,
@@ -867,6 +870,16 @@ private fun GalleryHomeScreen(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(actionIconSize)
               )
+              if (state.newPlazaPackIds.isNotEmpty()) {
+                Box(
+                  modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(if (isCompactWindow) 5.dp else 7.dp)
+                    .size(if (isCompactWindow) 7.dp else 8.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error)
+                )
+              }
             }
 
             Box(
@@ -978,13 +991,50 @@ private fun GalleryHomeScreen(
           }
         }
 
-        if (state.settings.tapForDirectSend || state.settings.longPressDragToChat) {
+        val activeCollection = (state.filterMode as? FilterMode.ByCollection)?.let { f ->
+          state.collections.firstOrNull { it.id == f.collectionId }
+        }
+        val showShareColPill = activeCollection != null && activeCollection.memeCount > 0
+
+        if (state.settings.tapForDirectSend || state.settings.longPressDragToChat || showShareColPill) {
           Row(
             modifier = Modifier
               .fillMaxWidth()
               .padding(horizontal = 14.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
           ) {
+            if (activeCollection != null && activeCollection.memeCount > 0) {
+              Surface(
+                onClick = { if (!state.isSharingCollection) onShareCollection(activeCollection) },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                  if (state.isSharingCollection) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(11.dp),
+                      strokeWidth = 1.8.dp,
+                      color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                  }
+                  Text(
+                    text = if (state.isSharingCollection) {
+                      "正在打包…"
+                    } else {
+                      "📦 打包分享「${activeCollection.name}」(${activeCollection.memeCount} 张)"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                  )
+                }
+              }
+            }
             if (state.settings.tapForDirectSend) {
               Surface(
                 onClick = onOpenSettings,

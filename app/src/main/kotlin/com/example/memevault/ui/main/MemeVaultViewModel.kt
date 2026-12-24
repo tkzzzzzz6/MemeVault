@@ -1,5 +1,6 @@
 package com.example.memevault.ui.main
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -36,6 +37,7 @@ import com.example.memevault.data.UpdateDownloadChannel
 import com.example.memevault.data.UpdatePhase
 import com.example.memevault.engine.AppUpdateEngine
 import com.example.memevault.engine.ChatAppMediaImporter
+import com.example.memevault.engine.MemeBackupEngine
 import com.example.memevault.engine.MemeSender
 import com.example.memevault.engine.PerceptualHash
 import com.example.memevault.engine.ShizukuBridge
@@ -102,6 +104,8 @@ data class MemeVaultUiState(
   val isScanningShizuku: Boolean = false,
   val updateState: AppUpdateState = AppUpdateState(),
   val showUpdateBadge: Boolean = false,
+  val newPlazaPackIds: Set<String> = emptySet(),
+  val isSharingCollection: Boolean = false,
   val backupProgress: BackupProgressState = BackupProgressState(),
   val focusSearchTrigger: Int = 0
 ) {
@@ -134,6 +138,7 @@ private data class LocalControls(
   val packDetailState: PackDetailState = PackDetailState(),
   val updateState: AppUpdateState = AppUpdateState(),
   val ignoredUpdateTag: String? = null,
+  val isSharingCollection: Boolean = false,
   val backupProgress: BackupProgressState = BackupProgressState(),
   val focusSearchTrigger: Int = 0
 )
@@ -145,7 +150,9 @@ private data class SystemStatusBundle(
   val repoSyncProgress: RepoSyncProgress,
   val shareUsage: Map<DirectShareTarget, ShareTargetUsage>,
   val registryState: RegistrySyncState,
-  val importedRemoteKeys: Set<String>
+  val importedRemoteKeys: Set<String>,
+  val seenPlazaPackIds: Set<String> = emptySet(),
+  val seenPlazaInitialized: Boolean = false
 )
 
 class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
@@ -179,6 +186,10 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       if (autoEnabled && (lastChecked <= 0L || elapsed >= AppUpdateEngine.AUTO_CHECK_COOLDOWN_MS)) {
         checkForAppUpdate(manual = false)
       }
+      val regUpdatedAt = repo.preferences.getCachedRegistryUpdatedAt()
+      if (regUpdatedAt <= 0L || (System.currentTimeMillis() - regUpdatedAt) >= 6L * 60L * 60L * 1000L) {
+        repo.refreshMemeRegistry(force = false)
+      }
     }
   }
 
@@ -195,9 +206,16 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   private val systemBundle = combine(
     baseSystemBundle,
     repo.registryState,
-    repo.importedRemoteKeys
-  ) { base, regState, importedKeys ->
-    base.copy(registryState = regState, importedRemoteKeys = importedKeys)
+    repo.importedRemoteKeys,
+    repo.preferences.seenPlazaPackIds,
+    repo.preferences.seenPlazaInitialized
+  ) { base, regState, importedKeys, seenPacks, seenInit ->
+    base.copy(
+      registryState = regState,
+      importedRemoteKeys = importedKeys,
+      seenPlazaPackIds = seenPacks,
+      seenPlazaInitialized = seenInit
+    )
   }
 
   // Compute O(N^2) pHash clustering ONLY when memes or similarity threshold change, off the Main thread
@@ -262,6 +280,12 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       }
     }
 
+    val newPlazaPackIds = MemeBackupEngine.computeNewPlazaPackIds(
+      currentPackIds = sys.boundRepos.filterNot { it.isCustom }.map { it.id },
+      seenPackIds = sys.seenPlazaPackIds,
+      initialized = sys.seenPlazaInitialized
+    )
+
     MemeVaultUiState(
       allMemes = memes,
       visibleMemes = sorted,
@@ -296,6 +320,8 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       updateState = ctrl.updateState,
       showUpdateBadge = ctrl.updateState.hasNewerRelease &&
         ctrl.updateState.latestRelease?.tagName != ctrl.ignoredUpdateTag,
+      newPlazaPackIds = newPlazaPackIds,
+      isSharingCollection = ctrl.isSharingCollection,
       backupProgress = ctrl.backupProgress,
       focusSearchTrigger = ctrl.focusSearchTrigger
     )
@@ -351,7 +377,17 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
 
   fun navigateBackToGallery() {
     flushPendingShareUsage()
+    if (controls.value.destination == AppDestination.GitHubRepos) {
+      markAllCurrentPlazaPacksSeen()
+    }
     controls.update { it.copy(destination = AppDestination.Gallery) }
+  }
+
+  fun markAllCurrentPlazaPacksSeen() {
+    val ids = repo.boundRepos.value.filterNot { it.isCustom }.map { it.id }
+    if (ids.isNotEmpty()) {
+      repo.preferences.markPlazaPacksSeen(ids)
+    }
   }
 
   fun openQuickSearch() {
@@ -1299,6 +1335,36 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       )
     }.onFailure {
       _messages.tryEmit("无法打开浏览器：$url")
+    }
+  }
+
+  fun shareCollectionAsZip(context: Context, collection: MemeCollection) {
+    if (controls.value.isSharingCollection) return
+    controls.update { it.copy(isSharingCollection = true) }
+    viewModelScope.launch {
+      val result = repo.prepareCollectionShareZip(collection)
+      controls.update { it.copy(isSharingCollection = false) }
+      if (result.isFailure) {
+        _messages.tryEmit("打包分享失败：${result.exceptionOrNull()?.message ?: "请稍后重试"}")
+        return@launch
+      }
+      val (zipFile, zipUri, count) = result.getOrThrow()
+      val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "application/zip"
+        putExtra(Intent.EXTRA_STREAM, zipUri)
+        putExtra(Intent.EXTRA_SUBJECT, "${collection.emoji} ${collection.name} 表情包（共 $count 张）")
+        clipData = ClipData.newUri(context.contentResolver, zipFile.name, zipUri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      val chooser = Intent.createChooser(sendIntent, "分享「${collection.name}」表情包（$count 张）").apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      runCatching {
+        context.startActivity(chooser)
+        _messages.tryEmit("已打包「${collection.name}」共 $count 张表情（${AppUpdateEngine.formatBytes(zipFile.length())}），好友可用导入压缩包一键收入")
+      }.onFailure { err ->
+        _messages.tryEmit("调起系统分享失败：${err.message ?: "请检查可用分享应用"}")
+      }
     }
   }
 
