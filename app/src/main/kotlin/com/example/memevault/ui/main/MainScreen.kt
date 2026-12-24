@@ -56,8 +56,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
@@ -632,8 +635,16 @@ private fun GalleryHomeScreen(
   val density = LocalDensity.current
   val focusManager = LocalFocusManager.current
   val searchFocusRequester = remember { FocusRequester() }
+  val searchTextFieldState = rememberTextFieldState(initialText = state.searchQuery)
   val keyboardController = LocalSoftwareKeyboardController.current
   var sortMenuExpanded by remember { mutableStateOf(false) }
+
+  // Feed synchronous TextFieldState edits into ViewModel without async round-trip resetting cursor/IME composition
+  LaunchedEffect(searchTextFieldState) {
+    snapshotFlow { searchTextFieldState.text.toString() }
+      .distinctUntilChanged()
+      .collect { query -> onSearchQueryChange(query) }
+  }
 
   val imeBottomPx = WindowInsets.ime.getBottom(density)
   val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
@@ -1146,14 +1157,13 @@ private fun GalleryHomeScreen(
       // never crushes the meme grid while searching and dragging into WeChat / QQ!
       if (isCompactWindow && !state.isSelectionMode && state.allMemes.isNotEmpty()) {
         GallerySearchToolbarRow(
-          searchQuery = state.searchQuery,
+          textFieldState = searchTextFieldState,
           sortMode = state.sortMode,
           sortMenuExpanded = sortMenuExpanded,
           compact = true,
           hideImportFab = false,
           semanticReady = state.semanticState.isReady,
           focusRequester = searchFocusRequester,
-          onSearchQueryChange = onSearchQueryChange,
           onSortMenuExpandedChange = { sortMenuExpanded = it },
           onSortChange = onSortChange,
           onImportClick = onImportClick,
@@ -1209,9 +1219,10 @@ private fun GalleryHomeScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
               )
-              if (state.searchQuery.isNotEmpty() || state.filterMode != FilterMode.All) {
+              if (searchTextFieldState.text.isNotEmpty() || state.searchQuery.isNotEmpty() || state.filterMode != FilterMode.All) {
                 FilledTonalButton(
                   onClick = {
+                    searchTextFieldState.clearText()
                     onSearchQueryChange("")
                     onFilterChange(FilterMode.All)
                   },
@@ -1272,14 +1283,13 @@ private fun GalleryHomeScreen(
     // Uses ime.union(navigationBars) so the capsule docks flush 8dp above the keyboard with zero double offset.
     if (!isCompactWindow && !state.isSelectionMode && state.allMemes.isNotEmpty()) {
       GallerySearchToolbarRow(
-        searchQuery = state.searchQuery,
+        textFieldState = searchTextFieldState,
         sortMode = state.sortMode,
         sortMenuExpanded = sortMenuExpanded,
         compact = false,
         hideImportFab = isImeVisible,
         semanticReady = state.semanticState.isReady,
         focusRequester = searchFocusRequester,
-        onSearchQueryChange = onSearchQueryChange,
         onSortMenuExpandedChange = { sortMenuExpanded = it },
         onSortChange = onSortChange,
         onImportClick = onImportClick,
@@ -1299,14 +1309,13 @@ private fun GalleryHomeScreen(
 
 @Composable
 private fun GallerySearchToolbarRow(
-  searchQuery: String,
+  textFieldState: TextFieldState,
   sortMode: SortMode,
   sortMenuExpanded: Boolean,
   compact: Boolean,
   hideImportFab: Boolean,
   semanticReady: Boolean,
   focusRequester: FocusRequester,
-  onSearchQueryChange: (String) -> Unit,
   onSortMenuExpandedChange: (Boolean) -> Unit,
   onSortChange: (SortMode) -> Unit,
   onImportClick: () -> Unit,
@@ -1339,34 +1348,33 @@ private fun GallerySearchToolbarRow(
           tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(if (compact) 18.dp else 20.dp)
         )
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-          if (searchQuery.isEmpty()) {
-            Text(
-              text = if (semanticReady) "搜台词、拼音或画面（如：委屈猫猫）…" else "搜拼音 / 情绪 / 台词…",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-          }
-          BasicTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-              onSearch = { onDismissKeyboard() },
-              onDone = { onDismissKeyboard() }
-            ),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            modifier = Modifier
-              .fillMaxWidth()
-              .focusRequester(focusRequester)
-          )
-        }
-        if (searchQuery.isNotEmpty()) {
-          IconButton(onClick = { onSearchQueryChange("") }, modifier = Modifier.size(30.dp)) {
+        BasicTextField(
+          state = textFieldState,
+          lineLimits = TextFieldLineLimits.SingleLine,
+          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+          onKeyboardAction = { _ -> onDismissKeyboard() },
+          textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+          cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+          decorator = { innerTextField ->
+            Box(contentAlignment = Alignment.CenterStart) {
+              if (textFieldState.text.isEmpty()) {
+                Text(
+                  text = if (semanticReady) "搜台词、拼音或画面（如：委屈猫猫）…" else "搜拼音 / 情绪 / 台词…",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+              innerTextField()
+            }
+          },
+          modifier = Modifier
+            .weight(1f)
+            .focusRequester(focusRequester)
+        )
+        if (textFieldState.text.isNotEmpty()) {
+          IconButton(onClick = { textFieldState.clearText() }, modifier = Modifier.size(30.dp)) {
             Icon(
               Icons.Rounded.Close,
               contentDescription = "清空搜索",
