@@ -399,6 +399,38 @@ data class BackupProgressState(
   val total: Int = 0
 )
 
+enum class SemanticModelChannel(val label: String, val baseUrl: String) {
+  HF_MIRROR("HF 国内镜像加速", "https://hf-mirror.com"),
+  HUGGINGFACE("HuggingFace 官方", "https://huggingface.co")
+}
+
+enum class SemanticModelPhase {
+  NOT_INSTALLED,
+  DOWNLOADING,
+  VERIFYING,
+  READY,
+  ERROR
+}
+
+data class SemanticSearchState(
+  val phase: SemanticModelPhase = SemanticModelPhase.NOT_INSTALLED,
+  val channel: SemanticModelChannel = SemanticModelChannel.HF_MIRROR,
+  val downloadedBytes: Long = 0L,
+  val totalBytes: Long = 0L,
+  val modelSizeBytes: Long = 0L,
+  val indexedCount: Int = 0,
+  val totalMemes: Int = 0,
+  val isIndexing: Boolean = false,
+  val indexCompleted: Int = 0,
+  val indexTotal: Int = 0,
+  val statusDetail: String? = null,
+  val errorMessage: String? = null
+) {
+  val isReady: Boolean get() = phase == SemanticModelPhase.READY
+  val downloadProgress: Float
+    get() = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
 data class AppSettings(
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val paletteSeed: M3PaletteSeed = M3PaletteSeed.DYNAMIC,

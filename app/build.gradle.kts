@@ -147,6 +147,9 @@ dependencies {
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
 
+  // On-device ONNX Runtime for optional on-demand Chinese-CLIP semantic image search (weights NOT bundled in APK)
+  implementation(libs.onnxruntime.android)
+
   // Local unit tests
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

@@ -13,6 +13,9 @@ import com.example.memevault.engine.MemeSender
 import com.example.memevault.engine.OfflineOcrEngine
 import com.example.memevault.engine.PerceptualHash
 import com.example.memevault.engine.PinyinIndexer
+import com.example.memevault.engine.SemanticMatch
+import com.example.memevault.engine.SemanticSearchEngine
+import com.example.memevault.engine.SemanticSearchMath
 import com.example.memevault.engine.ShizukuBridge
 import com.example.memevault.engine.ShizukuCacheImporter
 import java.io.File
@@ -39,9 +42,16 @@ class MemeRepository(val appContext: Context) {
   private val db = MemeDatabaseHelper(appContext)
   val preferences = MemePreferences(appContext)
   private val ocrEngine = OfflineOcrEngine()
+  private val semanticEngine = SemanticSearchEngine(appContext)
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val ocrMutex = Mutex()
   private var ocrJob: Job? = null
+  private val semanticMutex = Mutex()
+  private var semanticIndexJob: Job? = null
+  private var semanticDownloadJob: Job? = null
+  private val queryVectorCache = object : LinkedHashMap<String, FloatArray>(32, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?): Boolean = size > 32
+  }
 
   private val memesDir: File = File(appContext.filesDir, "memes").apply { mkdirs() }
 
@@ -56,6 +66,16 @@ class MemeRepository(val appContext: Context) {
 
   private val _repoSyncProgress = MutableStateFlow(RepoSyncProgress())
   val repoSyncProgress: StateFlow<RepoSyncProgress> = _repoSyncProgress.asStateFlow()
+
+  private val _semanticEmbeddings = MutableStateFlow<Map<Long, FloatArray>>(emptyMap())
+  private val _semanticState = MutableStateFlow(
+    SemanticSearchState(
+      phase = if (semanticEngine.isModelInstalled()) SemanticModelPhase.READY else SemanticModelPhase.NOT_INSTALLED,
+      channel = preferences.getSemanticModelChannel(),
+      modelSizeBytes = semanticEngine.installedModelBytes()
+    )
+  )
+  val semanticState: StateFlow<SemanticSearchState> = _semanticState.asStateFlow()
 
   private val bundledMeta = GitHubMemePackSource.loadBundledMetaMaps(appContext)
   private val preboundRepos: List<BoundGitHubRepo> = GitHubMemePackSource.loadBundledRepos(appContext)
@@ -128,14 +148,41 @@ class MemeRepository(val appContext: Context) {
         }
       }
       schedulePendingOcr()
+      if (semanticEngine.isModelInstalled()) {
+        val loaded = db.getAllEmbeddings(SemanticSearchEngine.MODEL_ID)
+        _semanticEmbeddings.value = loaded
+        _semanticState.value = _semanticState.value.copy(
+          phase = SemanticModelPhase.READY,
+          modelSizeBytes = semanticEngine.installedModelBytes(),
+          indexedCount = loaded.size,
+          totalMemes = _memes.value.size
+        )
+        schedulePendingSemanticIndexing()
+      }
     }
   }
 
   fun fileFor(meme: MemeItem): File = File(memesDir, meme.fileName)
 
   suspend fun reloadAll() = withContext(Dispatchers.IO) {
-    _memes.value = db.getAllMemes()
+    val latestMemes = db.getAllMemes()
+    _memes.value = latestMemes
     _collections.value = db.getAllCollections()
+    if (_semanticState.value.isReady) {
+      val liveIds = latestMemes.mapTo(HashSet(latestMemes.size)) { it.id }
+      val currentVecs = _semanticEmbeddings.value
+      val pruned = if (currentVecs.keys.any { it !in liveIds }) {
+        currentVecs.filterKeys { it in liveIds }.also { _semanticEmbeddings.value = it }
+      } else {
+        currentVecs
+      }
+      _semanticState.value = _semanticState.value.copy(
+        indexedCount = pruned.size,
+        totalMemes = latestMemes.size
+      )
+    } else {
+      _semanticState.value = _semanticState.value.copy(totalMemes = latestMemes.size)
+    }
   }
 
   suspend fun importUris(
@@ -662,6 +709,9 @@ class MemeRepository(val appContext: Context) {
   }
 
   fun schedulePendingOcr(includeFailed: Boolean = false) {
+    if (semanticEngine.isModelInstalled()) {
+      schedulePendingSemanticIndexing()
+    }
     if (ocrJob?.isActive == true) return
     ocrJob = scope.launch {
       ocrMutex.withLock {
@@ -679,6 +729,207 @@ class MemeRepository(val appContext: Context) {
         _ocrProgress.value = OcrProgress(isRunning = false, completed = pending.size, total = pending.size)
       }
     }
+  }
+
+  fun setSemanticModelChannel(channel: SemanticModelChannel) {
+    preferences.setSemanticModelChannel(channel)
+    _semanticState.value = _semanticState.value.copy(channel = channel)
+  }
+
+  fun startSemanticModelDownload(channelOverride: SemanticModelChannel? = null) {
+    if (semanticDownloadJob?.isActive == true) return
+    val channel = channelOverride ?: _semanticState.value.channel
+    preferences.setSemanticModelChannel(channel)
+    semanticDownloadJob = scope.launch {
+      _semanticState.value = _semanticState.value.copy(
+        phase = SemanticModelPhase.DOWNLOADING,
+        channel = channel,
+        downloadedBytes = 0L,
+        totalBytes = SemanticSearchEngine.EXPECTED_MODEL_BYTES + SemanticSearchEngine.EXPECTED_VOCAB_BYTES,
+        statusDetail = "正在连接 ${channel.label}…",
+        errorMessage = null
+      )
+      try {
+        val result = semanticEngine.downloadModel(channel) { done, total, detail ->
+          val isVerifying = detail.contains("SHA-256")
+          _semanticState.value = _semanticState.value.copy(
+            phase = if (isVerifying) SemanticModelPhase.VERIFYING else SemanticModelPhase.DOWNLOADING,
+            downloadedBytes = done,
+            totalBytes = total,
+            statusDetail = detail,
+            errorMessage = null
+          )
+        }
+        if (result.isSuccess) {
+          val installedBytes = result.getOrDefault(semanticEngine.installedModelBytes())
+          val existingVecs = db.getAllEmbeddings(SemanticSearchEngine.MODEL_ID)
+          _semanticEmbeddings.value = existingVecs
+          _semanticState.value = _semanticState.value.copy(
+            phase = SemanticModelPhase.READY,
+            modelSizeBytes = installedBytes,
+            indexedCount = existingVecs.size,
+            totalMemes = _memes.value.size,
+            statusDetail = "模型已就绪，正在后台为表情建立离线视觉索引…",
+            errorMessage = null
+          )
+          schedulePendingSemanticIndexing()
+        } else {
+          val msg = result.exceptionOrNull()?.message ?: "下载模型失败，请切换镜像或检查网络"
+          _semanticState.value = _semanticState.value.copy(
+            phase = SemanticModelPhase.ERROR,
+            statusDetail = null,
+            errorMessage = msg
+          )
+        }
+      } catch (_: CancellationException) {
+        _semanticState.value = _semanticState.value.copy(
+          phase = if (semanticEngine.isModelInstalled()) SemanticModelPhase.READY else SemanticModelPhase.NOT_INSTALLED,
+          downloadedBytes = 0L,
+          statusDetail = "已取消下载（支持下次断点续传）",
+          errorMessage = null
+        )
+      } finally {
+        semanticDownloadJob = null
+      }
+    }
+  }
+
+  fun cancelSemanticModelDownload() {
+    semanticDownloadJob?.cancel()
+    semanticDownloadJob = null
+  }
+
+  fun deleteSemanticModel() {
+    semanticDownloadJob?.cancel()
+    semanticDownloadJob = null
+    semanticIndexJob?.cancel()
+    semanticIndexJob = null
+    scope.launch {
+      semanticMutex.withLock {
+        semanticEngine.deleteModel()
+        db.deleteEmbeddingsForModel(SemanticSearchEngine.MODEL_ID)
+        synchronized(queryVectorCache) { queryVectorCache.clear() }
+        _semanticEmbeddings.value = emptyMap()
+        _semanticState.value = _semanticState.value.copy(
+          phase = SemanticModelPhase.NOT_INSTALLED,
+          downloadedBytes = 0L,
+          totalBytes = 0L,
+          modelSizeBytes = 0L,
+          indexedCount = 0,
+          isIndexing = false,
+          indexCompleted = 0,
+          indexTotal = 0,
+          statusDetail = null,
+          errorMessage = null
+        )
+      }
+    }
+  }
+
+  fun reindexAllSemantic() {
+    if (!semanticEngine.isModelInstalled()) return
+    semanticIndexJob?.cancel()
+    scope.launch {
+      semanticMutex.withLock {
+        db.deleteEmbeddingsForModel(SemanticSearchEngine.MODEL_ID)
+        _semanticEmbeddings.value = emptyMap()
+        _semanticState.value = _semanticState.value.copy(indexedCount = 0)
+      }
+      schedulePendingSemanticIndexing()
+    }
+  }
+
+  fun schedulePendingSemanticIndexing() {
+    if (!semanticEngine.isModelInstalled()) return
+    if (semanticIndexJob?.isActive == true) return
+    semanticIndexJob = scope.launch {
+      semanticMutex.withLock {
+        if (!semanticEngine.isModelInstalled()) return@withLock
+        val allMemes = db.getAllMemes()
+        val alreadyIndexed = db.getEmbeddedMemeIds(SemanticSearchEngine.MODEL_ID)
+        val pending = allMemes.filter { it.id !in alreadyIndexed }
+        if (pending.isEmpty()) {
+          val vecs = db.getAllEmbeddings(SemanticSearchEngine.MODEL_ID)
+          _semanticEmbeddings.value = vecs
+          _semanticState.value = _semanticState.value.copy(
+            phase = SemanticModelPhase.READY,
+            indexedCount = vecs.size,
+            totalMemes = allMemes.size,
+            isIndexing = false,
+            indexCompleted = 0,
+            indexTotal = 0
+          )
+          return@withLock
+        }
+
+        val liveCache = _semanticEmbeddings.value.toMutableMap()
+        if (liveCache.size < alreadyIndexed.size) {
+          liveCache.putAll(db.getAllEmbeddings(SemanticSearchEngine.MODEL_ID))
+        }
+
+        _semanticState.value = _semanticState.value.copy(
+          phase = SemanticModelPhase.READY,
+          totalMemes = allMemes.size,
+          indexedCount = liveCache.size,
+          isIndexing = true,
+          indexCompleted = 0,
+          indexTotal = pending.size
+        )
+
+        pending.forEachIndexed { idx, meme ->
+          coroutineContext.ensureActive()
+          val vec = semanticEngine.encodeImage(fileFor(meme))
+          if (vec != null) {
+            db.upsertMemeEmbedding(meme.id, SemanticSearchEngine.MODEL_ID, vec)
+            liveCache[meme.id] = vec
+            // Publish updated cache periodically so semantic search starts working immediately during indexing
+            if ((idx + 1) % 4 == 0 || idx == pending.lastIndex) {
+              _semanticEmbeddings.value = HashMap(liveCache)
+            }
+          }
+          _semanticState.value = _semanticState.value.copy(
+            indexedCount = liveCache.size,
+            totalMemes = allMemes.size,
+            isIndexing = true,
+            indexCompleted = idx + 1,
+            indexTotal = pending.size
+          )
+        }
+
+        _semanticEmbeddings.value = HashMap(liveCache)
+        _semanticState.value = _semanticState.value.copy(
+          indexedCount = liveCache.size,
+          totalMemes = allMemes.size,
+          isIndexing = false,
+          indexCompleted = pending.size,
+          indexTotal = pending.size,
+          statusDetail = null
+        )
+      }
+    }
+  }
+
+  /**
+   * Computes offline visual-semantic matches for [query] against all locally indexed meme vectors.
+   * Returns empty immediately when the model is not downloaded or embeddings are empty.
+   */
+  suspend fun searchSemanticMatches(query: String): List<SemanticMatch> = withContext(Dispatchers.Default) {
+    val clean = query.trim()
+    if (clean.length < 2 || !_semanticState.value.isReady) return@withContext emptyList()
+    val embeddings = _semanticEmbeddings.value
+    if (embeddings.isEmpty()) return@withContext emptyList()
+
+    val cachedVec = synchronized(queryVectorCache) { queryVectorCache[clean] }
+    val queryVec = cachedVec ?: semanticEngine.encodeText(clean)?.also { vec ->
+      synchronized(queryVectorCache) { queryVectorCache[clean] = vec }
+    } ?: return@withContext emptyList()
+
+    SemanticSearchMath.rankByCosine(
+      queryVector = queryVec,
+      memeEmbeddings = embeddings,
+      minScore = SemanticSearchMath.DEFAULT_MIN_SCORE,
+      maxResults = SemanticSearchMath.DEFAULT_MAX_RESULTS
+    )
   }
 
   suspend fun reRunOcrForMeme(memeId: Long): String = withContext(Dispatchers.IO) {

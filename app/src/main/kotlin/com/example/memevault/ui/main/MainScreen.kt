@@ -440,6 +440,11 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
                   arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
                 )
               },
+              onSelectSemanticChannel = { viewModel.selectSemanticChannel(it) },
+              onDownloadSemanticModel = { viewModel.startSemanticModelDownload() },
+              onCancelSemanticDownload = { viewModel.cancelSemanticModelDownload() },
+              onReindexSemantic = { viewModel.reindexAllSemantic() },
+              onDeleteSemanticModel = { viewModel.deleteSemanticModel() },
               onReScanOcr = { viewModel.reScanAllOcr() },
               onOpenChatImport = { viewModel.openChatImport(context) },
               onOpenGitHubRepos = { viewModel.openGitHubRepos() },
@@ -834,6 +839,31 @@ private fun GalleryHomeScreen(
                 }
               }
 
+              state.semanticState.isIndexing -> {
+                Surface(
+                  shape = CircleShape,
+                  color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                  ) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(11.dp),
+                      strokeWidth = 1.8.dp,
+                      color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                      text = "视觉 ${state.semanticState.indexCompleted}/${state.semanticState.indexTotal}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSecondaryContainer,
+                      maxLines = 1
+                    )
+                  }
+                }
+              }
+
               state.allMemes.isNotEmpty() -> {
                 Surface(
                   shape = CircleShape,
@@ -995,8 +1025,9 @@ private fun GalleryHomeScreen(
           state.collections.firstOrNull { it.id == f.collectionId }
         }
         val showShareColPill = activeCollection != null && activeCollection.memeCount > 0
+        val showSemanticHitPill = state.searchQuery.isNotBlank() && state.semanticExtraHitCount > 0
 
-        if (state.settings.tapForDirectSend || state.settings.longPressDragToChat || showShareColPill) {
+        if (state.settings.tapForDirectSend || state.settings.longPressDragToChat || showShareColPill || showSemanticHitPill) {
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -1004,6 +1035,20 @@ private fun GalleryHomeScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
           ) {
+            if (showSemanticHitPill) {
+              Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.tertiaryContainer
+              ) {
+                Text(
+                  text = "✨ 视觉语义额外召回 ${state.semanticExtraHitCount} 张无字图",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+              }
+            }
             if (activeCollection != null && activeCollection.memeCount > 0) {
               Surface(
                 onClick = { if (!state.isSharingCollection) onShareCollection(activeCollection) },
@@ -1075,6 +1120,7 @@ private fun GalleryHomeScreen(
           sortMode = state.sortMode,
           sortMenuExpanded = sortMenuExpanded,
           compact = true,
+          semanticReady = state.semanticState.isReady,
           focusRequester = searchFocusRequester,
           onSearchQueryChange = onSearchQueryChange,
           onSortMenuExpandedChange = { sortMenuExpanded = it },
@@ -1189,6 +1235,7 @@ private fun GalleryHomeScreen(
         sortMode = state.sortMode,
         sortMenuExpanded = sortMenuExpanded,
         compact = false,
+        semanticReady = state.semanticState.isReady,
         focusRequester = searchFocusRequester,
         onSearchQueryChange = onSearchQueryChange,
         onSortMenuExpandedChange = { sortMenuExpanded = it },
@@ -1211,6 +1258,7 @@ private fun GallerySearchToolbarRow(
   sortMode: SortMode,
   sortMenuExpanded: Boolean,
   compact: Boolean,
+  semanticReady: Boolean,
   focusRequester: FocusRequester,
   onSearchQueryChange: (String) -> Unit,
   onSortMenuExpandedChange: (Boolean) -> Unit,
@@ -1248,7 +1296,7 @@ private fun GallerySearchToolbarRow(
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
           if (searchQuery.isEmpty()) {
             Text(
-              text = "搜拼音 / 情绪 / 台词…",
+              text = if (semanticReady) "搜台词、拼音或画面（如：委屈猫猫）…" else "搜拼音 / 情绪 / 台词…",
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,

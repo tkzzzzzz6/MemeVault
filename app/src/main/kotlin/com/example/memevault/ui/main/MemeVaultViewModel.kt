@@ -27,6 +27,8 @@ import com.example.memevault.data.PackDetailState
 import com.example.memevault.data.RegistrySyncState
 import com.example.memevault.data.RemotePackSticker
 import com.example.memevault.data.RepoSyncProgress
+import com.example.memevault.data.SemanticModelChannel
+import com.example.memevault.data.SemanticSearchState
 import com.example.memevault.data.ShareTargetUsage
 import com.example.memevault.data.ShizukuCacheEntry
 import com.example.memevault.data.ShizukuState
@@ -40,6 +42,8 @@ import com.example.memevault.engine.ChatAppMediaImporter
 import com.example.memevault.engine.MemeBackupEngine
 import com.example.memevault.engine.MemeSender
 import com.example.memevault.engine.PerceptualHash
+import com.example.memevault.engine.SemanticMatch
+import com.example.memevault.engine.SemanticSearchMath
 import com.example.memevault.engine.ShizukuBridge
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -53,6 +57,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -106,6 +111,8 @@ data class MemeVaultUiState(
   val showUpdateBadge: Boolean = false,
   val newPlazaPackIds: Set<String> = emptySet(),
   val isSharingCollection: Boolean = false,
+  val semanticState: SemanticSearchState = SemanticSearchState(),
+  val semanticExtraHitCount: Int = 0,
   val backupProgress: BackupProgressState = BackupProgressState(),
   val focusSearchTrigger: Int = 0
 ) {
@@ -155,6 +162,17 @@ private data class SystemStatusBundle(
   val seenPlazaInitialized: Boolean = false
 )
 
+private data class SemanticQueryMatches(
+  val query: String = "",
+  val matches: List<SemanticMatch> = emptyList()
+)
+
+private data class DerivedSearchBundle(
+  val similarGroups: List<SimilarGroup>,
+  val semanticState: SemanticSearchState,
+  val semanticMatches: SemanticQueryMatches
+)
+
 class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   private val installedVersion = AppUpdateEngine.readInstalledVersion(repo.appContext)
   private val controls = MutableStateFlow(
@@ -170,11 +188,29 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   private val pendingViewerShareTargets = mutableListOf<DirectShareTarget>()
   private var activeRepoSyncJob: Job? = null
   private var activeUpdateDownloadJob: Job? = null
+  private val semanticMatches = MutableStateFlow(SemanticQueryMatches())
 
   private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
   val messages: SharedFlow<String> = _messages.asSharedFlow()
 
   init {
+    viewModelScope.launch {
+      combine(
+        controls.map { it.searchQuery.trim() }.distinctUntilChanged(),
+        repo.semanticState.map { it.isReady && it.indexedCount > 0 }.distinctUntilChanged()
+      ) { query, ready ->
+        query to ready
+      }.collectLatest { (query, ready) ->
+        if (!ready || query.length < 2) {
+          semanticMatches.value = SemanticQueryMatches()
+          return@collectLatest
+        }
+        delay(220L)
+        val hits = repo.searchSemanticMatches(query)
+        semanticMatches.value = SemanticQueryMatches(query = query, matches = hits)
+      }
+    }
+
     viewModelScope.launch {
       withContext(Dispatchers.IO) {
         AppUpdateEngine.cleanupStaleApks(repo.appContext)
@@ -228,29 +264,35 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
     .flowOn(Dispatchers.Default)
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+  private val derivedSearchBundle = combine(
+    similarGroupsFlow,
+    repo.semanticState,
+    semanticMatches
+  ) { similarGroups, semState, semMatches ->
+    DerivedSearchBundle(similarGroups, semState, semMatches)
+  }
+
   val uiState: StateFlow<MemeVaultUiState> = combine(
     repo.memes,
     repo.collections,
     systemBundle,
-    similarGroupsFlow,
+    derivedSearchBundle,
     controls
-  ) { memes, collections, sys, similarGroups, ctrl ->
-    val filtered = memes
-      .asSequence()
-      .filter { meme ->
-        when (val f = ctrl.filterMode) {
-          FilterMode.All -> true
-          FilterMode.Favorites -> meme.isFavorite
-          FilterMode.Recent -> meme.lastUsedAt > 0L
-          FilterMode.Animated -> meme.isAnimated
-          FilterMode.Ungrouped -> meme.collectionIds.isEmpty()
-          is FilterMode.ByCollection -> f.collectionId in meme.collectionIds
-        }
+  ) { memes, collections, sys, derived, ctrl ->
+    val modeFiltered = memes.filter { meme ->
+      when (val f = ctrl.filterMode) {
+        FilterMode.All -> true
+        FilterMode.Favorites -> meme.isFavorite
+        FilterMode.Recent -> meme.lastUsedAt > 0L
+        FilterMode.Animated -> meme.isAnimated
+        FilterMode.Ungrouped -> meme.collectionIds.isEmpty()
+        is FilterMode.ByCollection -> f.collectionId in meme.collectionIds
       }
-      .filter { it.matchesQuery(ctrl.searchQuery) }
-      .toList()
+    }
 
-    val sorted = when (ctrl.sortMode) {
+    val filtered = modeFiltered.filter { it.matchesQuery(ctrl.searchQuery) }
+
+    val sortedLexical = when (ctrl.sortMode) {
       SortMode.RECENT_ADDED -> filtered.sortedByDescending { it.createdAt }
       SortMode.MOST_USED -> filtered.sortedWith(
         compareByDescending<MemeItem> { it.useCount }.thenByDescending { it.lastUsedAt }
@@ -259,6 +301,22 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
         compareByDescending<MemeItem> { it.lastUsedAt }.thenByDescending { it.createdAt }
       )
       SortMode.NAME_ASC -> filtered.sortedBy { it.cardTitle.lowercase() }
+    }
+
+    val trimmedQuery = ctrl.searchQuery.trim()
+    val (sorted, semanticExtraCount) = if (
+      trimmedQuery.length >= 2 &&
+      derived.semanticMatches.query == trimmedQuery &&
+      derived.semanticMatches.matches.isNotEmpty()
+    ) {
+      val candidatesById = modeFiltered.associateBy { it.id }
+      SemanticSearchMath.mergeHybridResults(
+        lexicalHits = sortedLexical,
+        candidatesById = candidatesById,
+        semanticMatches = derived.semanticMatches.matches
+      )
+    } else {
+      sortedLexical to 0
     }
 
     val validSelected = ctrl.selectedIds.filter { id -> memes.any { it.id == id } }.toSet()
@@ -305,7 +363,7 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       destination = resolvedDest,
       ocrProgress = sys.ocrProgress,
       settings = sys.settings,
-      similarGroups = similarGroups,
+      similarGroups = derived.similarGroups,
       showNewCollectionDialog = ctrl.showNewCollectionDialog,
       showBatchCollectionDialog = ctrl.showBatchCollectionDialog,
       showBindRepoDialog = ctrl.showBindRepoDialog,
@@ -322,6 +380,8 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
         ctrl.updateState.latestRelease?.tagName != ctrl.ignoredUpdateTag,
       newPlazaPackIds = newPlazaPackIds,
       isSharingCollection = ctrl.isSharingCollection,
+      semanticState = derived.semanticState,
+      semanticExtraHitCount = semanticExtraCount,
       backupProgress = ctrl.backupProgress,
       focusSearchTrigger = ctrl.focusSearchTrigger
     )
@@ -1336,6 +1396,33 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
     }.onFailure {
       _messages.tryEmit("无法打开浏览器：$url")
     }
+  }
+
+  fun selectSemanticChannel(channel: SemanticModelChannel) {
+    repo.setSemanticModelChannel(channel)
+  }
+
+  fun startSemanticModelDownload() {
+    repo.startSemanticModelDownload()
+  }
+
+  fun cancelSemanticModelDownload() {
+    repo.cancelSemanticModelDownload()
+  }
+
+  fun deleteSemanticModel() {
+    repo.deleteSemanticModel()
+    semanticMatches.value = SemanticQueryMatches()
+    _messages.tryEmit("已删除离线视觉语义模型并释放存储空间")
+  }
+
+  fun reindexAllSemantic() {
+    if (!repo.semanticState.value.isReady) {
+      _messages.tryEmit("请先按需下载离线视觉语义模型")
+      return
+    }
+    repo.reindexAllSemantic()
+    _messages.tryEmit("已在后台开始重建全部表情的离线视觉索引…")
   }
 
   fun shareCollectionAsZip(context: Context, collection: MemeCollection) {

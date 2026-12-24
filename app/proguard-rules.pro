@@ -23,3 +23,7 @@
 -keep class moe.shizuku.** { *; }
 -dontwarn rikka.shizuku.**
 -dontwarn moe.shizuku.**
+
+# Keep ONNX Runtime Android JNI classes intact under R8
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
