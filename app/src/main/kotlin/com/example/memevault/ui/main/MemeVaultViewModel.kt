@@ -102,7 +102,8 @@ data class MemeVaultUiState(
   val isScanningShizuku: Boolean = false,
   val updateState: AppUpdateState = AppUpdateState(),
   val showUpdateBadge: Boolean = false,
-  val backupProgress: BackupProgressState = BackupProgressState()
+  val backupProgress: BackupProgressState = BackupProgressState(),
+  val focusSearchTrigger: Int = 0
 ) {
   val isSelectionMode: Boolean get() = selectedIds.isNotEmpty()
   val ocrIndexedCount: Int get() = allMemes.count { it.ocrStatus == OcrStatus.DONE && it.ocrText.isNotBlank() }
@@ -133,7 +134,8 @@ private data class LocalControls(
   val packDetailState: PackDetailState = PackDetailState(),
   val updateState: AppUpdateState = AppUpdateState(),
   val ignoredUpdateTag: String? = null,
-  val backupProgress: BackupProgressState = BackupProgressState()
+  val backupProgress: BackupProgressState = BackupProgressState(),
+  val focusSearchTrigger: Int = 0
 )
 
 private data class SystemStatusBundle(
@@ -294,7 +296,8 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       updateState = ctrl.updateState,
       showUpdateBadge = ctrl.updateState.hasNewerRelease &&
         ctrl.updateState.latestRelease?.tagName != ctrl.ignoredUpdateTag,
-      backupProgress = ctrl.backupProgress
+      backupProgress = ctrl.backupProgress,
+      focusSearchTrigger = ctrl.focusSearchTrigger
     )
   }
     .flowOn(Dispatchers.Default)
@@ -349,6 +352,17 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   fun navigateBackToGallery() {
     flushPendingShareUsage()
     controls.update { it.copy(destination = AppDestination.Gallery) }
+  }
+
+  fun openQuickSearch() {
+    flushPendingShareUsage()
+    controls.update {
+      it.copy(
+        destination = AppDestination.Gallery,
+        selectedIds = emptySet(),
+        focusSearchTrigger = it.focusSearchTrigger + 1
+      )
+    }
   }
 
   fun openChatImport(context: Context) {
