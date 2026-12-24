@@ -301,6 +301,15 @@ class MemePreferences(context: Context) {
     _seenPlazaInitialized.value = true
   }
 
+  fun getSemanticModelChannel(): SemanticModelChannel {
+    val raw = prefs.getString(KEY_SEMANTIC_CHANNEL, SemanticModelChannel.HF_MIRROR.name)
+    return SemanticModelChannel.entries.firstOrNull { it.name == raw } ?: SemanticModelChannel.HF_MIRROR
+  }
+
+  fun setSemanticModelChannel(channel: SemanticModelChannel) {
+    prefs.edit().putString(KEY_SEMANTIC_CHANNEL, channel.name).apply()
+  }
+
   private fun loadSeenPlazaPackIds(): Set<String> =
     prefs.getStringSet(KEY_SEEN_PLAZA_PACK_IDS, emptySet())?.toSet().orEmpty()
 
@@ -327,5 +336,6 @@ class MemePreferences(context: Context) {
     private const val KEY_UPDATE_IGNORED_TAG = "update_ignored_tag_v1"
     private const val KEY_SEEN_PLAZA_PACK_IDS = "seen_plaza_pack_ids_v1"
     private const val KEY_SEEN_PLAZA_INIT = "seen_plaza_pack_ids_init_v1"
+    private const val KEY_SEMANTIC_CHANNEL = "semantic_model_channel_v1"
   }
 }

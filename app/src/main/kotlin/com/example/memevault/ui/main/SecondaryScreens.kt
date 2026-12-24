@@ -83,6 +83,8 @@ import com.example.memevault.data.GridContentMode
 import com.example.memevault.data.M3PaletteSeed
 import com.example.memevault.data.MemeCollection
 import com.example.memevault.data.MemeItem
+import com.example.memevault.data.SemanticModelChannel
+import com.example.memevault.data.SemanticModelPhase
 import com.example.memevault.data.SimilarGroup
 import com.example.memevault.data.ThemeMode
 import com.example.memevault.data.UpdateDownloadChannel
@@ -354,6 +356,11 @@ fun SettingsScreen(
   onOpenReleasesPage: () -> Unit,
   onExportBackup: () -> Unit,
   onRestoreBackup: () -> Unit,
+  onSelectSemanticChannel: (SemanticModelChannel) -> Unit,
+  onDownloadSemanticModel: () -> Unit,
+  onCancelSemanticDownload: () -> Unit,
+  onReindexSemantic: () -> Unit,
+  onDeleteSemanticModel: () -> Unit,
   onReScanOcr: () -> Unit,
   onOpenChatImport: () -> Unit,
   onOpenGitHubRepos: () -> Unit,
@@ -722,6 +729,192 @@ fun SettingsScreen(
               Text("仅使用本地 ML Kit 引擎补充未识别图片的文字索引", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Icon(Icons.Outlined.AutoFixHigh, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+          }
+        }
+      }
+
+      // Group 3.5: On-Demand Offline Visual-Semantic Search (Chinese-CLIP ViT-B/16 INT8 ONNX)
+      val sem = state.semanticState
+      SettingsSection(title = "离线 AI 视觉搜图（以文搜纯图）") {
+        SegmentedCardItem(SegmentPosition.SINGLE) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+              Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  Text("Chinese-CLIP ViT-B/16 (INT8)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                  Surface(
+                    shape = CircleShape,
+                    color = when (sem.phase) {
+                      SemanticModelPhase.READY -> MaterialTheme.colorScheme.primaryContainer
+                      SemanticModelPhase.ERROR -> MaterialTheme.colorScheme.errorContainer
+                      else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    }
+                  ) {
+                    Text(
+                      text = when (sem.phase) {
+                        SemanticModelPhase.NOT_INSTALLED -> "未下载 · ~182 MB"
+                        SemanticModelPhase.DOWNLOADING -> "下载中 ${(sem.downloadProgress * 100).toInt()}%"
+                        SemanticModelPhase.VERIFYING -> "校验中"
+                        SemanticModelPhase.READY -> "已就绪"
+                        SemanticModelPhase.ERROR -> "下载失败"
+                      },
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.SemiBold,
+                      color = when (sem.phase) {
+                        SemanticModelPhase.READY -> MaterialTheme.colorScheme.onPrimaryContainer
+                        SemanticModelPhase.ERROR -> MaterialTheme.colorScheme.onErrorContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                      },
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                  }
+                }
+                Text(
+                  text = "模型不打进主安装包，按需下载后纯离线运行。搜「委屈猫猫」「比心」「笑死」可直接语义召回无字纯图表情。",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+            }
+
+            if (sem.phase != SemanticModelPhase.READY) {
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                SemanticModelChannel.entries.forEach { ch ->
+                  val selected = sem.channel == ch
+                  Surface(
+                    onClick = {
+                      if (sem.phase != SemanticModelPhase.DOWNLOADING && sem.phase != SemanticModelPhase.VERIFYING) {
+                        onSelectSemanticChannel(ch)
+                      }
+                    },
+                    shape = if (selected) CircleShape else RoundedCornerShape(12.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
+                  ) {
+                    Text(
+                      text = ch.label,
+                      style = MaterialTheme.typography.labelMedium,
+                      color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                  }
+                }
+              }
+            }
+
+            when (sem.phase) {
+              SemanticModelPhase.NOT_INSTALLED, SemanticModelPhase.ERROR -> {
+                if (!sem.errorMessage.isNullOrBlank()) {
+                  Text(
+                    text = sem.errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                  )
+                } else if (!sem.statusDetail.isNullOrBlank()) {
+                  Text(
+                    text = sem.statusDetail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+                Button(
+                  onClick = onDownloadSemanticModel,
+                  shape = CircleShape,
+                  modifier = Modifier.fillMaxWidth()
+                ) {
+                  Icon(Icons.Outlined.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(
+                    text = if (sem.phase == SemanticModelPhase.ERROR) "重试下载模型（支持断点续传）" else "按需下载离线视觉模型 (~182 MB)",
+                    fontWeight = FontWeight.SemiBold
+                  )
+                }
+              }
+
+              SemanticModelPhase.DOWNLOADING, SemanticModelPhase.VERIFYING -> {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  if (sem.phase == SemanticModelPhase.VERIFYING) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(CircleShape))
+                  } else {
+                    LinearProgressIndicator(
+                      progress = { sem.downloadProgress },
+                      modifier = Modifier.fillMaxWidth().clip(CircleShape)
+                    )
+                  }
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    Text(
+                      text = sem.statusDetail ?: "${AppUpdateEngine.formatBytes(sem.downloadedBytes)} / ${AppUpdateEngine.formatBytes(sem.totalBytes)}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onCancelSemanticDownload) {
+                      Text("取消")
+                    }
+                  }
+                }
+              }
+
+              SemanticModelPhase.READY -> {
+                val totalCount = maxOf(sem.totalMemes, state.allMemes.size)
+                Text(
+                  text = if (sem.isIndexing) {
+                    "正在后台建立离线视觉索引 ${sem.indexCompleted}/${sem.indexTotal}（已索引 ${sem.indexedCount}/$totalCount 张）…"
+                  } else {
+                    "已离线索引 ${sem.indexedCount}/$totalCount 张表情 · 模型占用 ${AppUpdateEngine.formatBytes(sem.modelSizeBytes)}"
+                  },
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (sem.isIndexing && sem.indexTotal > 0) {
+                  LinearProgressIndicator(
+                    progress = { (sem.indexCompleted.toFloat() / sem.indexTotal.toFloat()).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().clip(CircleShape)
+                  )
+                }
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  FilledTonalButton(
+                    onClick = onReindexSemantic,
+                    enabled = !sem.isIndexing,
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f)
+                  ) {
+                    Text("重建视觉索引")
+                  }
+                  TextButton(
+                    onClick = onDeleteSemanticModel,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                  ) {
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("删除模型")
+                  }
+                }
+              }
+            }
           }
         }
       }

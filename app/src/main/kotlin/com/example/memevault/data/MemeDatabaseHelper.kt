@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.example.memevault.engine.SemanticVectorCodec
 
 class MemeDatabaseHelper(context: Context) :
   SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
@@ -84,9 +85,31 @@ class MemeDatabaseHelper(context: Context) :
       }
       db.insertWithOnConflict("collections", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
     }
+
+    createEmbeddingsTable(db)
   }
 
-  override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+  override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    if (oldVersion < 2) {
+      createEmbeddingsTable(db)
+    }
+  }
+
+  private fun createEmbeddingsTable(db: SQLiteDatabase) {
+    db.execSQL(
+      """
+      CREATE TABLE IF NOT EXISTS meme_embeddings (
+        meme_id INTEGER PRIMARY KEY,
+        model_id TEXT NOT NULL,
+        dim INTEGER NOT NULL,
+        vector BLOB NOT NULL,
+        updated_at INTEGER NOT NULL,
+        FOREIGN KEY (meme_id) REFERENCES memes(id) ON DELETE CASCADE
+      )
+      """.trimIndent()
+    )
+    db.execSQL("CREATE INDEX IF NOT EXISTS idx_meme_embeddings_model ON meme_embeddings(model_id)")
+  }
 
   fun existsBySha256(sha256: String): Boolean {
     readableDatabase.rawQuery(
@@ -447,8 +470,50 @@ class MemeDatabaseHelper(context: Context) :
     }
   }
 
+  fun upsertMemeEmbedding(memeId: Long, modelId: String, vector: FloatArray) {
+    val cv = ContentValues().apply {
+      put("meme_id", memeId)
+      put("model_id", modelId)
+      put("dim", vector.size)
+      put("vector", SemanticVectorCodec.encode(vector))
+      put("updated_at", System.currentTimeMillis())
+    }
+    writableDatabase.insertWithOnConflict("meme_embeddings", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+  }
+
+  fun getAllEmbeddings(modelId: String): Map<Long, FloatArray> {
+    val map = HashMap<Long, FloatArray>()
+    readableDatabase.rawQuery(
+      "SELECT meme_id, vector FROM meme_embeddings WHERE model_id = ?",
+      arrayOf(modelId)
+    ).use { c ->
+      while (c.moveToNext()) {
+        val id = c.getLong(0)
+        val blob = c.getBlob(1) ?: continue
+        val vec = SemanticVectorCodec.decode(blob)
+        if (vec.isNotEmpty()) map[id] = vec
+      }
+    }
+    return map
+  }
+
+  fun getEmbeddedMemeIds(modelId: String): Set<Long> {
+    val set = HashSet<Long>()
+    readableDatabase.rawQuery(
+      "SELECT meme_id FROM meme_embeddings WHERE model_id = ?",
+      arrayOf(modelId)
+    ).use { c ->
+      while (c.moveToNext()) set += c.getLong(0)
+    }
+    return set
+  }
+
+  fun deleteEmbeddingsForModel(modelId: String) {
+    writableDatabase.delete("meme_embeddings", "model_id = ?", arrayOf(modelId))
+  }
+
   companion object {
     private const val DB_NAME = "memevault.db"
-    private const val DB_VERSION = 1
+    private const val DB_VERSION = 2
   }
 }
