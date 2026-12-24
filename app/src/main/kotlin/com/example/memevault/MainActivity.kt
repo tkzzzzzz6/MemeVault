@@ -80,9 +80,19 @@ class MainActivity : ComponentActivity() {
     handleLaunchIntent(intent)
   }
 
+  override fun onStart() {
+    super.onStart()
+    viewModel.onActivityStarted()
+  }
+
   override fun onResume() {
     super.onResume()
     viewModel.onActivityResumed(this)
+  }
+
+  override fun onStop() {
+    viewModel.onActivityStopped()
+    super.onStop()
   }
 
   /** Requests the highest refresh rate supported at the current display resolution (e.g. 120Hz on ColorOS). */

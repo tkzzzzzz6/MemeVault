@@ -315,6 +315,12 @@ data class OcrProgress(
   val total: Int = 0
 )
 
+enum class IndexingPauseReason {
+  NONE,
+  USER_DISABLED,
+  LOW_BATTERY
+}
+
 data class AppVersionInfo(
   val versionName: String = "1.0.0",
   val versionCode: Long = 10000L,
@@ -458,5 +464,6 @@ data class AppSettings(
   val convertStaticToRealGif: Boolean = false,
   val animateGridGifs: Boolean = true,
   val similarityThreshold: Int = 8,
-  val autoCheckUpdates: Boolean = true
+  val autoCheckUpdates: Boolean = true,
+  val autoBackgroundIndexing: Boolean = true
 )

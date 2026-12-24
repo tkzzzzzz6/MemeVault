@@ -16,6 +16,7 @@ import com.example.memevault.data.ChatMediaCandidate
 import com.example.memevault.data.DirectShareTarget
 import com.example.memevault.data.FilterMode
 import com.example.memevault.data.GridContentMode
+import com.example.memevault.data.IndexingPauseReason
 import com.example.memevault.data.M3PaletteSeed
 import com.example.memevault.data.MediaAccessLevel
 import com.example.memevault.data.MemeCollection
@@ -113,6 +114,7 @@ data class MemeVaultUiState(
   val isSharingCollection: Boolean = false,
   val semanticState: SemanticSearchState = SemanticSearchState(),
   val semanticExtraHitCount: Int = 0,
+  val indexingPauseReason: IndexingPauseReason = IndexingPauseReason.NONE,
   val backupProgress: BackupProgressState = BackupProgressState(),
   val focusSearchTrigger: Int = 0
 ) {
@@ -170,7 +172,8 @@ private data class SemanticQueryMatches(
 private data class DerivedSearchBundle(
   val similarGroups: List<SimilarGroup>,
   val semanticState: SemanticSearchState,
-  val semanticMatches: SemanticQueryMatches
+  val semanticMatches: SemanticQueryMatches,
+  val indexingPauseReason: IndexingPauseReason
 )
 
 class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
@@ -272,9 +275,10 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   private val derivedSearchBundle = combine(
     similarGroupsFlow,
     repo.semanticState,
-    semanticMatches
-  ) { similarGroups, semState, semMatches ->
-    DerivedSearchBundle(similarGroups, semState, semMatches)
+    semanticMatches,
+    repo.indexingPauseReason
+  ) { similarGroups, semState, semMatches, pauseReason ->
+    DerivedSearchBundle(similarGroups, semState, semMatches, pauseReason)
   }
 
   val uiState: StateFlow<MemeVaultUiState> = combine(
@@ -387,6 +391,7 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       isSharingCollection = ctrl.isSharingCollection,
       semanticState = derived.semanticState,
       semanticExtraHitCount = semanticExtraCount,
+      indexingPauseReason = derived.indexingPauseReason,
       backupProgress = ctrl.backupProgress,
       focusSearchTrigger = ctrl.focusSearchTrigger
     )
@@ -882,7 +887,7 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       return
     }
     _messages.tryEmit("已启动后台离线中文 OCR 全量重扫…")
-    repo.schedulePendingOcr(includeFailed = true, includeEmpty = true) { summary ->
+    repo.schedulePendingOcr(includeFailed = true, includeEmpty = true, manual = true) { summary ->
       val msg = when {
         summary.scanned == 0 -> "所有表情均已包含文字索引，无需重扫"
         summary.failed > 0 && summary.recognized == 0 && summary.empty == 0 ->
@@ -1057,6 +1062,26 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
 
   fun updateAutoCheckUpdates(enabled: Boolean) {
     repo.preferences.update { it.copy(autoCheckUpdates = enabled) }
+  }
+
+  fun updateAutoBackgroundIndexing(enabled: Boolean) {
+    repo.setAutoBackgroundIndexing(enabled)
+    _messages.tryEmit(
+      if (enabled) "已开启自动构建 OCR 与视觉索引（切后台自动续跑）"
+      else "已暂停自动后台索引，仍可在设置页随时手动触发"
+    )
+  }
+
+  fun setUiScrolling(scrolling: Boolean) {
+    repo.setUiScrolling(scrolling)
+  }
+
+  fun onActivityStarted() {
+    repo.onAppForegrounded()
+  }
+
+  fun onActivityStopped() {
+    repo.onAppBackgrounded()
   }
 
   fun checkForAppUpdate(manual: Boolean) {

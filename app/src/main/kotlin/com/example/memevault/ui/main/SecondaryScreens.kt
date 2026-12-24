@@ -87,6 +87,7 @@ import com.example.memevault.R
 import com.example.memevault.data.AppUpdateState
 import com.example.memevault.data.DirectShareTarget
 import com.example.memevault.data.GridContentMode
+import com.example.memevault.data.IndexingPauseReason
 import com.example.memevault.data.M3PaletteSeed
 import com.example.memevault.data.MemeCollection
 import com.example.memevault.data.MemeItem
@@ -360,6 +361,7 @@ fun SettingsScreen(
   onConvertStaticGifChange: (Boolean) -> Unit,
   onAnimateGifsChange: (Boolean) -> Unit,
   onAutoCheckUpdatesChange: (Boolean) -> Unit,
+  onAutoBackgroundIndexingChange: (Boolean) -> Unit,
   onCheckUpdate: () -> Unit,
   onOpenUpdateDialog: () -> Unit,
   onOpenReleasesPage: () -> Unit,
@@ -723,6 +725,19 @@ fun SettingsScreen(
             }
             Icon(Icons.Outlined.FolderZip, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
           }
+        }
+        SegmentedCardItem(SegmentPosition.MIDDLE) {
+          val pauseHint = when (state.indexingPauseReason) {
+            IndexingPauseReason.LOW_BATTERY -> "当前电量低于 20% 且未充电，已自动暂缓；接通电源或电量恢复后继续"
+            IndexingPauseReason.USER_DISABLED -> "已暂停自动构建，新入库图片不会自动排队，可随时手动点击重扫"
+            IndexingPauseReason.NONE -> "使用软件时错峰建索引（滑动自动让步保 120Hz）；切到微信等应用后通过系统后台任务继续补完，低电量自动暂缓"
+          }
+          SettingsToggleItem(
+            title = "后台自动构建 OCR 与视觉索引",
+            subtitle = pauseHint,
+            checked = settings.autoBackgroundIndexing,
+            onCheckedChange = onAutoBackgroundIndexingChange
+          )
         }
         SegmentedCardItem(SegmentPosition.LAST) {
           Row(

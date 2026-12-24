@@ -63,7 +63,8 @@ class MemePreferences(context: Context) {
       convertStaticToRealGif = prefs.getBoolean(KEY_CONVERT_STATIC_GIF, false),
       animateGridGifs = prefs.getBoolean(KEY_ANIMATE_GIFS, true),
       similarityThreshold = prefs.getInt(KEY_SIM_THRESHOLD, 8).coerceIn(0, 16),
-      autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true)
+      autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true),
+      autoBackgroundIndexing = prefs.getBoolean(KEY_AUTO_BG_INDEXING, true)
     )
   }
 
@@ -80,6 +81,7 @@ class MemePreferences(context: Context) {
       .putBoolean(KEY_ANIMATE_GIFS, next.animateGridGifs)
       .putInt(KEY_SIM_THRESHOLD, next.similarityThreshold)
       .putBoolean(KEY_AUTO_CHECK_UPDATES, next.autoCheckUpdates)
+      .putBoolean(KEY_AUTO_BG_INDEXING, next.autoBackgroundIndexing)
       .apply()
     _settings.value = next
   }
@@ -346,6 +348,7 @@ class MemePreferences(context: Context) {
     private const val KEY_CACHED_REGISTRY_TIME = "cached_meme_registry_time_v1"
     private const val KEY_IMPORTED_REMOTE_MAP = "imported_remote_sha_map_v1"
     private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates_v1"
+    private const val KEY_AUTO_BG_INDEXING = "auto_background_indexing_v1"
     private const val KEY_UPDATE_LAST_CHECK_AT = "update_last_check_at_v1"
     private const val KEY_UPDATE_ETAG = "update_release_etag_v1"
     private const val KEY_UPDATE_CACHED_JSON = "update_cached_release_json_v1"

@@ -34,3 +34,21 @@
 # Keep ONNX Runtime Android JNI classes intact under R8
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+
+# Keep WorkManager, Room WorkDatabase(_Impl), Workers, InputMergers & App Startup intact under R8 Full Mode
+-keep class * extends androidx.room.RoomDatabase {
+  public <init>();
+}
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class * extends androidx.work.ListenableWorker {
+  public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.InputMerger {
+  public <init>();
+}
+-keep class * implements androidx.startup.Initializer {
+  public <init>();
+}
+-keep class androidx.work.WorkManagerInitializer { *; }
+-dontwarn androidx.work.**
