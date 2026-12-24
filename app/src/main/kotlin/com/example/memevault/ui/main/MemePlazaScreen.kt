@@ -105,6 +105,7 @@ import kotlinx.coroutines.launch
 fun MemePlazaScreen(
   repos: List<BoundGitHubRepo>,
   importedCountByRepoId: Map<String, Int>,
+  newPackIds: Set<String> = emptySet(),
   registryState: RegistrySyncState,
   syncProgress: RepoSyncProgress,
   isImporting: Boolean,
@@ -127,10 +128,11 @@ fun MemePlazaScreen(
     GitHubMemePackSource.warmBestCdnHost()
   }
 
-  val availableTags = remember(repos, importedCountByRepoId) {
+  val availableTags = remember(repos, importedCountByRepoId, newPackIds) {
     val dynamicTags = repos.flatMap { it.tags }.distinct().filterNot { it == "自定义" }
     buildList {
       add("全部")
+      if (newPackIds.isNotEmpty()) add("上新")
       if (repos.any { it.isFeatured }) add("精选")
       if (importedCountByRepoId.values.any { it > 0 }) add("已收")
       addAll(dynamicTags)
@@ -138,11 +140,12 @@ fun MemePlazaScreen(
     }.distinct()
   }
 
-  val filteredRepos = remember(repos, searchQuery, selectedTag, importedCountByRepoId) {
+  val filteredRepos = remember(repos, searchQuery, selectedTag, importedCountByRepoId, newPackIds) {
     val q = searchQuery.trim().lowercase()
     repos.filter { repo ->
       val tagOk = when (selectedTag) {
         "全部" -> true
+        "上新" -> repo.id in newPackIds
         "精选" -> repo.isFeatured
         "已收" -> (importedCountByRepoId[repo.id] ?: 0) > 0
         "自定义" -> repo.isCustom
@@ -158,7 +161,7 @@ fun MemePlazaScreen(
           repo.tags.any { it.lowercase().contains(q) }
       }
       tagOk && queryOk
-    }
+    }.sortedByDescending { it.id in newPackIds }
   }
 
   fun openExternalUrl(url: String) {
@@ -348,6 +351,7 @@ fun MemePlazaScreen(
             CompactPlazaPackCard(
               repo = repo,
               importedCount = importedCount,
+              isNewPack = repo.id in newPackIds,
               isThisSyncing = isThisSyncing,
               syncProgress = syncProgress,
               isAnyBusy = isImporting || syncProgress.isRunning,
@@ -458,6 +462,7 @@ fun MemePlazaScreen(
 private fun CompactPlazaPackCard(
   repo: BoundGitHubRepo,
   importedCount: Int,
+  isNewPack: Boolean,
   isThisSyncing: Boolean,
   syncProgress: RepoSyncProgress,
   isAnyBusy: Boolean,
@@ -493,13 +498,33 @@ private fun CompactPlazaPackCard(
         }
 
         Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = repo.title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Text(
+              text = repo.title,
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false)
+            )
+            if (isNewPack) {
+              Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.errorContainer
+              ) {
+                Text(
+                  text = "NEW",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onErrorContainer,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                )
+              }
+            }
+          }
           val metaParts = buildList {
             if (repo.approxCount > 0) add("共 ${repo.approxCount} 张")
             else if (repo.bundledCount > 0) add("内置 ${repo.bundledCount} 张")

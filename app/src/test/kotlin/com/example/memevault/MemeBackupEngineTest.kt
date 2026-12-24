@@ -144,4 +144,59 @@ class MemeBackupEngineTest {
       tmpRoot.deleteRecursively()
     }
   }
+
+  @Test
+  fun plazaNewPackDiff_handlesInitNewPacksAndSeenMarking() {
+    val initial = listOf("dafeiyu", "seio", "hi3")
+    // Before init: never spam NEW badges
+    assertTrue(MemeBackupEngine.computeNewPlazaPackIds(initial, emptySet(), initialized = false).isEmpty())
+    // After init with existing seen: 0 new
+    assertTrue(MemeBackupEngine.computeNewPlazaPackIds(initial, initial.toSet(), initialized = true).isEmpty())
+    // Remote adds 2 new packs: exactly those 2 appear
+    val updated = initial + listOf("chiikawa", "bocchi")
+    assertEquals(
+      setOf("chiikawa", "bocchi"),
+      MemeBackupEngine.computeNewPlazaPackIds(updated, initial.toSet(), initialized = true)
+    )
+  }
+
+  @Test
+  fun writeCollectionShareZip_exportsPortableNamedFolderWithDedupedFileNames() {
+    val tmpRoot = File.createTempFile("mv_share_col_test", "").apply {
+      delete()
+      mkdirs()
+    }
+    try {
+      val memesDir = File(tmpRoot, "memes").apply { mkdirs() }
+      val b1 = byteArrayOf(1, 2, 3, 4)
+      val b2 = byteArrayOf(5, 6, 7, 8)
+      File(memesDir, "a.png").writeBytes(b1)
+      File(memesDir, "b.png").writeBytes(b2)
+
+      val m1 = MemeItem(
+        id = 1L, fileName = "a.png", displayName = "摸鱼", mimeType = "image/png",
+        isAnimated = false, width = 100, height = 100, fileSize = 4L, sha256 = "s1", pHash = 0L,
+        ocrText = "", pinyinFull = "", pinyinInitials = "", tags = "", isFavorite = false,
+        useCount = 0, lastUsedAt = 0L, createdAt = 1L, ocrStatus = OcrStatus.DONE
+      )
+      val m2 = m1.copy(id = 2L, fileName = "b.png", sha256 = "s2") // same displayName -> deduped!
+
+      val baos = ByteArrayOutputStream()
+      val (count, total) = MemeBackupEngine.writeCollectionShareZip(baos, "常用斗图", memesDir, listOf(m1, m2))
+      assertEquals(2, count)
+      assertEquals(8L, total)
+
+      val entryNames = mutableListOf<String>()
+      java.util.zip.ZipInputStream(ByteArrayInputStream(baos.toByteArray())).use { zis ->
+        while (true) {
+          val e = zis.nextEntry ?: break
+          entryNames += e.name
+          zis.closeEntry()
+        }
+      }
+      assertEquals(listOf("常用斗图/摸鱼.png", "常用斗图/摸鱼_2.png"), entryNames)
+    } finally {
+      tmpRoot.deleteRecursively()
+    }
+  }
 }

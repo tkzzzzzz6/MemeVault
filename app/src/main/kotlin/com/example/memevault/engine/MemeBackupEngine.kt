@@ -85,6 +85,90 @@ object MemeBackupEngine {
     return "MemeVault-Backup-$stamp.zip"
   }
 
+  fun suggestCollectionShareFileName(collectionName: String): String {
+    val safe = collectionName.trim()
+      .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
+      .trim('_')
+      .take(24)
+      .ifBlank { "MemePack" }
+    return "MemeVault_$safe.zip"
+  }
+
+  /**
+   * Computes newly added Plaza pack IDs not yet seen by the user.
+   * Returns empty before first initialization so existing packs don't falsely flood NEW badges.
+   */
+  fun computeNewPlazaPackIds(
+    currentPackIds: Collection<String>,
+    seenPackIds: Set<String>,
+    initialized: Boolean
+  ): Set<String> {
+    if (!initialized) return emptySet()
+    return currentPackIds
+      .asSequence()
+      .map { it.trim() }
+      .filter { it.isNotEmpty() && it !in seenPackIds }
+      .toSet()
+  }
+
+  /**
+   * Streams all memes in a single collection into a friend-friendly portable `.zip`
+   * (`<CollectionFolder>/<readableName>.<ext>`) with zero recompression so friends can either
+   * unzip directly or import into MemeVault in one tap.
+   */
+  fun writeCollectionShareZip(
+    outputStream: OutputStream,
+    collectionName: String,
+    memesDir: File,
+    memes: List<MemeItem>
+  ): Pair<Int, Long> {
+    val folder = collectionName.trim()
+      .replace(Regex("[\\\\/:*?\"<>|]+"), "_")
+      .trim('_', '.')
+      .take(28)
+      .ifBlank { "MemeVault" }
+    var exportedCount = 0
+    var totalBytes = 0L
+    val usedNames = HashSet<String>()
+    val buf = ByteArray(16 * 1024)
+
+    ZipOutputStream(BufferedOutputStream(outputStream)).use { zos ->
+      zos.setLevel(Deflater.NO_COMPRESSION)
+      memes.forEachIndexed { idx, meme ->
+        val safeSrc = sanitizeSingleFileName(meme.fileName) ?: return@forEachIndexed
+        val src = File(memesDir, safeSrc)
+        if (!src.isFile || src.length() <= 0L) return@forEachIndexed
+
+        val ext = safeSrc.substringAfterLast('.', "png").lowercase(Locale.ROOT)
+        val rawStem = meme.cardTitle
+          .replace(Regex("[\\\\/:*?\"<>|\\r\\n]+"), "_")
+          .trim('_', '.', ' ')
+          .take(36)
+          .ifBlank { "meme_${idx + 1}" }
+        var candidate = "$rawStem.$ext"
+        var suffix = 2
+        while (!usedNames.add(candidate.lowercase(Locale.ROOT))) {
+          candidate = "${rawStem}_$suffix.$ext"
+          suffix++
+        }
+
+        zos.putNextEntry(ZipEntry("$folder/$candidate"))
+        FileInputStream(src).use { input ->
+          while (true) {
+            val read = input.read(buf)
+            if (read == -1) break
+            zos.write(buf, 0, read)
+            totalBytes += read
+          }
+        }
+        zos.closeEntry()
+        exportedCount++
+      }
+      zos.finish()
+    }
+    return exportedCount to totalBytes
+  }
+
   fun buildManifestJson(
     appVersion: String,
     collections: List<MemeCollection>,

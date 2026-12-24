@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
 import com.example.memevault.engine.ChatAppMediaImporter
 import com.example.memevault.engine.GitHubMemePackSource
 import com.example.memevault.engine.LocalThumbCache
@@ -75,6 +76,10 @@ class MemeRepository(val appContext: Context) {
   private val _registryRepos = MutableStateFlow(initialRegistryPair.first)
   private val _registryState = MutableStateFlow(initialRegistryPair.second)
   val registryState: StateFlow<RegistrySyncState> = _registryState.asStateFlow()
+
+  init {
+    preferences.seedSeenPlazaPacksIfNeeded(initialRegistryPair.first.filterNot { it.isCustom }.map { it.id })
+  }
 
   private val packStickerCache = ConcurrentHashMap<String, Pair<List<RemotePackSticker>, String>>()
 
@@ -834,6 +839,33 @@ class MemeRepository(val appContext: Context) {
 
   fun findSimilarGroups(maxDistance: Int): List<SimilarGroup> =
     PerceptualHash.findSimilarGroups(_memes.value, maxDistance)
+
+  suspend fun prepareCollectionShareZip(collection: MemeCollection): Result<Triple<File, Uri, Int>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val members = _memes.value.filter { collection.id in it.collectionIds }
+        require(members.isNotEmpty()) { "分组「${collection.name}」内还没有表情" }
+
+        val shareDir = File(appContext.cacheDir, "share_tmp").apply { mkdirs() }
+        shareDir.listFiles { f -> f.name.startsWith("MemeVault_") && f.name.endsWith(".zip") }
+          ?.sortedByDescending { it.lastModified() }
+          ?.drop(3)
+          ?.forEach { it.delete() }
+
+        val outFile = File(shareDir, MemeBackupEngine.suggestCollectionShareFileName(collection.name))
+        val (count, _) = outFile.outputStream().use { os ->
+          MemeBackupEngine.writeCollectionShareZip(
+            outputStream = os,
+            collectionName = collection.name,
+            memesDir = memesDir,
+            memes = members
+          )
+        }
+        require(count > 0 && outFile.length() > 0L) { "打包分组失败，未找到有效原图文件" }
+        val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", outFile)
+        Triple(outFile, uri, count)
+      }
+    }
 
   suspend fun exportFullBackup(
     destUri: Uri,

@@ -22,6 +22,12 @@ class MemePreferences(context: Context) {
   private val _importedRemoteMap = MutableStateFlow(loadImportedRemoteMap())
   val importedRemoteMap: StateFlow<Map<String, String>> = _importedRemoteMap.asStateFlow()
 
+  private val _seenPlazaPackIds = MutableStateFlow(loadSeenPlazaPackIds())
+  val seenPlazaPackIds: StateFlow<Set<String>> = _seenPlazaPackIds.asStateFlow()
+
+  private val _seenPlazaInitialized = MutableStateFlow(prefs.getBoolean(KEY_SEEN_PLAZA_INIT, false))
+  val seenPlazaInitialized: StateFlow<Boolean> = _seenPlazaInitialized.asStateFlow()
+
   private fun loadSettings(): AppSettings {
     val migrated = prefs.getBoolean(KEY_V3_M3_MIGRATED, false)
     val theme = if (!migrated) {
@@ -273,6 +279,31 @@ class MemePreferences(context: Context) {
     }.apply()
   }
 
+  fun seedSeenPlazaPacksIfNeeded(packIds: Collection<String>) {
+    if (_seenPlazaInitialized.value || packIds.isEmpty()) return
+    val clean = packIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    if (clean.isEmpty()) return
+    prefs.edit()
+      .putStringSet(KEY_SEEN_PLAZA_PACK_IDS, clean)
+      .putBoolean(KEY_SEEN_PLAZA_INIT, true)
+      .apply()
+    _seenPlazaPackIds.value = clean
+    _seenPlazaInitialized.value = true
+  }
+
+  fun markPlazaPacksSeen(packIds: Collection<String>) {
+    val merged = (_seenPlazaPackIds.value + packIds.map { it.trim() }.filter { it.isNotEmpty() }).toSet()
+    prefs.edit()
+      .putStringSet(KEY_SEEN_PLAZA_PACK_IDS, merged)
+      .putBoolean(KEY_SEEN_PLAZA_INIT, true)
+      .apply()
+    _seenPlazaPackIds.value = merged
+    _seenPlazaInitialized.value = true
+  }
+
+  private fun loadSeenPlazaPackIds(): Set<String> =
+    prefs.getStringSet(KEY_SEEN_PLAZA_PACK_IDS, emptySet())?.toSet().orEmpty()
+
   companion object {
     private const val KEY_THEME = "theme_mode"
     private const val KEY_PALETTE_SEED = "palette_seed"
@@ -294,5 +325,7 @@ class MemePreferences(context: Context) {
     private const val KEY_UPDATE_ETAG = "update_release_etag_v1"
     private const val KEY_UPDATE_CACHED_JSON = "update_cached_release_json_v1"
     private const val KEY_UPDATE_IGNORED_TAG = "update_ignored_tag_v1"
+    private const val KEY_SEEN_PLAZA_PACK_IDS = "seen_plaza_pack_ids_v1"
+    private const val KEY_SEEN_PLAZA_INIT = "seen_plaza_pack_ids_init_v1"
   }
 }
