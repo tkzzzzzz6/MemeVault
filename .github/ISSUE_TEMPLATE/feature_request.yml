@@ -1,0 +1,29 @@
+name: ✨ 功能建议 (Feature Request)
+description: 提出新功能想法或体验优化建议
+title: "feat(<scope>): "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: pain_point
+    attributes:
+      label: 解决什么痛点
+      description: 描述你在什么使用场景下需要这个能力
+      placeholder: 例如：在微信小窗聊天时希望更快唤起搜索并拖拽发送
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的实现方案
+      description: 简述你希望的交互方式或技术约束（如是否需要离线、不增加 APK 体积等）
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准（可选）
+      placeholder: |
+        - [ ] 支持……
+        - [ ] 单元测试与 Lint 通过
+    validations:
+      required: false

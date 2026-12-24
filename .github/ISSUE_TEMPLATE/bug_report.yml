@@ -1,0 +1,37 @@
+name: 🐛 反馈问题 (Bug Report)
+description: 反馈 MemeVault 使用中遇到的崩溃、异常或交互问题
+title: "fix(<scope>): "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 简洁说明遇到了什么问题，以及预期应该怎样表现
+      placeholder: 例如：点击搜索框输入中文后，光标跳到了文字前面
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 MemeVault
+        2. 点击……
+        3. 出现……
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 设备与版本信息
+      placeholder: 例如：OnePlus / Android 16 / MemeVault v1.2.0
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: 截图或日志（可选）
+      description: 可直接粘贴截图或 logcat 关键报错片段
+    validations:
+      required: false
