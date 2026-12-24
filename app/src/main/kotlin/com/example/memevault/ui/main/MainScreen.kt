@@ -12,10 +12,12 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -31,16 +33,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -50,6 +56,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
@@ -83,6 +91,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -96,11 +105,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -505,8 +517,7 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
       hostState = snackbarHostState,
       modifier = Modifier
         .align(Alignment.BottomCenter)
-        .navigationBarsPadding()
-        .imePadding()
+        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
         .padding(start = 20.dp, end = 20.dp, bottom = snackbarBottomPadding)
     ) { data ->
       Snackbar(
@@ -618,9 +629,16 @@ private fun GalleryHomeScreen(
 ) {
   val gridState = rememberLazyGridState()
   val haptics = LocalHapticFeedback.current
+  val density = LocalDensity.current
+  val focusManager = LocalFocusManager.current
   val searchFocusRequester = remember { FocusRequester() }
   val keyboardController = LocalSoftwareKeyboardController.current
   var sortMenuExpanded by remember { mutableStateOf(false) }
+
+  val imeBottomPx = WindowInsets.ime.getBottom(density)
+  val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
+  val isImeVisible = imeBottomPx > 0
+  val currentImeVisible by rememberUpdatedState(isImeVisible)
 
   LaunchedEffect(state.focusSearchTrigger) {
     if (state.focusSearchTrigger > 0) {
@@ -630,6 +648,18 @@ private fun GalleryHomeScreen(
         keyboardController?.show()
       }
     }
+  }
+
+  // Dismiss soft keyboard automatically when the user starts scrolling through search results
+  LaunchedEffect(gridState) {
+    snapshotFlow { gridState.isScrollInProgress }
+      .distinctUntilChanged()
+      .collectLatest { scrolling ->
+        if (scrolling && currentImeVisible) {
+          keyboardController?.hide()
+          focusManager.clearFocus(force = false)
+        }
+      }
   }
 
   // Pause grid GIF animation whenever an overlay covers the gallery OR while the user is actively scrolling
@@ -1120,12 +1150,17 @@ private fun GalleryHomeScreen(
           sortMode = state.sortMode,
           sortMenuExpanded = sortMenuExpanded,
           compact = true,
+          hideImportFab = false,
           semanticReady = state.semanticState.isReady,
           focusRequester = searchFocusRequester,
           onSearchQueryChange = onSearchQueryChange,
           onSortMenuExpandedChange = { sortMenuExpanded = it },
           onSortChange = onSortChange,
           onImportClick = onImportClick,
+          onDismissKeyboard = {
+            keyboardController?.hide()
+            focusManager.clearFocus()
+          },
           modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1188,6 +1223,11 @@ private fun GalleryHomeScreen(
         }
 
         else -> {
+          val gridBottomPadding = if (isCompactWindow) {
+            24.dp
+          } else {
+            with(density) { maxOf(imeBottomPx, navBarBottomPx).toDp() } + 84.dp
+          }
           LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(gridColumns),
@@ -1195,7 +1235,7 @@ private fun GalleryHomeScreen(
               start = if (isCompactWindow) 8.dp else 10.dp,
               end = if (isCompactWindow) 8.dp else 10.dp,
               top = 6.dp,
-              bottom = if (isCompactWindow) 24.dp else 112.dp
+              bottom = gridBottomPadding
             ),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1229,24 +1269,29 @@ private fun GalleryHomeScreen(
     }
 
     // M3 Expressive Bottom Floating Capsule Search Toolbar + Detached Squircle Import FAB (Full-Screen Mode)
+    // Uses ime.union(navigationBars) so the capsule docks flush 8dp above the keyboard with zero double offset.
     if (!isCompactWindow && !state.isSelectionMode && state.allMemes.isNotEmpty()) {
       GallerySearchToolbarRow(
         searchQuery = state.searchQuery,
         sortMode = state.sortMode,
         sortMenuExpanded = sortMenuExpanded,
         compact = false,
+        hideImportFab = isImeVisible,
         semanticReady = state.semanticState.isReady,
         focusRequester = searchFocusRequester,
         onSearchQueryChange = onSearchQueryChange,
         onSortMenuExpandedChange = { sortMenuExpanded = it },
         onSortChange = onSortChange,
         onImportClick = onImportClick,
+        onDismissKeyboard = {
+          keyboardController?.hide()
+          focusManager.clearFocus()
+        },
         modifier = Modifier
           .align(Alignment.BottomCenter)
           .fillMaxWidth()
-          .navigationBarsPadding()
-          .imePadding()
-          .padding(horizontal = 14.dp, vertical = 12.dp)
+          .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+          .padding(horizontal = 14.dp, vertical = if (isImeVisible) 8.dp else 12.dp)
       )
     }
   }
@@ -1258,19 +1303,20 @@ private fun GallerySearchToolbarRow(
   sortMode: SortMode,
   sortMenuExpanded: Boolean,
   compact: Boolean,
+  hideImportFab: Boolean,
   semanticReady: Boolean,
   focusRequester: FocusRequester,
   onSearchQueryChange: (String) -> Unit,
   onSortMenuExpandedChange: (Boolean) -> Unit,
   onSortChange: (SortMode) -> Unit,
   onImportClick: () -> Unit,
+  onDismissKeyboard: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val barHeight = if (compact) 42.dp else 52.dp
   Row(
     modifier = modifier,
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
+    verticalAlignment = Alignment.CenterVertically
   ) {
     Surface(
       shape = CircleShape,
@@ -1307,6 +1353,11 @@ private fun GallerySearchToolbarRow(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+              onSearch = { onDismissKeyboard() },
+              onDone = { onDismissKeyboard() }
+            ),
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             modifier = Modifier
@@ -1365,20 +1416,29 @@ private fun GallerySearchToolbarRow(
       }
     }
 
-    Surface(
-      onClick = onImportClick,
-      shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
-      color = MaterialTheme.colorScheme.primaryContainer,
-      contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-      shadowElevation = if (compact) 2.dp else 6.dp,
-      modifier = Modifier.size(barHeight)
+    AnimatedVisibility(
+      visible = !hideImportFab,
+      enter = fadeIn(tween(140)) + expandHorizontally(tween(160)),
+      exit = fadeOut(tween(100)) + shrinkHorizontally(tween(140))
     ) {
-      Box(contentAlignment = Alignment.Center) {
-        Icon(
-          Icons.Rounded.Add,
-          contentDescription = "导入表情包",
-          modifier = Modifier.size(if (compact) 21.dp else 25.dp)
-        )
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
+        Surface(
+          onClick = onImportClick,
+          shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+          shadowElevation = if (compact) 2.dp else 6.dp,
+          modifier = Modifier.size(barHeight)
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              Icons.Rounded.Add,
+              contentDescription = "导入表情包",
+              modifier = Modifier.size(if (compact) 21.dp else 25.dp)
+            )
+          }
+        }
       }
     }
   }
