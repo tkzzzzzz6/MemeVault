@@ -12,6 +12,9 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.memevault.data.AppReleaseInfo
 import com.example.memevault.data.AppVersionInfo
+import com.example.memevault.data.ReleaseNoteCategory
+import com.example.memevault.data.ReleaseNoteItem
+import com.example.memevault.data.ReleaseNoteSection
 import com.example.memevault.data.UpdateDownloadChannel
 import java.io.File
 import java.io.FileInputStream
@@ -62,7 +65,8 @@ object AppUpdateEngine {
     "https://cdn.jsdelivr.net/gh/$REPO_OWNER/$REPO_NAME@plaza-thumbs-cdn/latest-release.json"
   )
 
-  const val AUTO_CHECK_COOLDOWN_MS = 24L * 60L * 60L * 1000L
+  const val AUTO_CHECK_COOLDOWN_MS = 5L * 60L * 1000L
+  const val UPDATE_SNOOZE_MS = 24L * 60L * 60L * 1000L
   const val METERED_WARN_THRESHOLD_BYTES = 5L * 1024L * 1024L
   private const val MAX_APK_BYTES = 150L * 1024L * 1024L
   private const val UPDATES_CACHE_DIR = "updates"
@@ -845,6 +849,212 @@ object AppUpdateEngine {
     if (bytes <= 0L) return "未知大小"
     val mb = bytes / (1024.0 * 1024.0)
     return if (mb >= 1.0) "%.1f MB".format(Locale.US, mb) else "${bytes / 1024L} KB"
+  }
+
+  fun formatPublishedDate(isoString: String): String {
+    val trimmed = isoString.trim()
+    val match = Regex("^(\\d{4}-\\d{2}-\\d{2})").find(trimmed)
+    return match?.groupValues?.get(1).orEmpty()
+  }
+
+  fun tryParseCachedRelease(rawJson: String?): AppReleaseInfo? {
+    if (rawJson.isNullOrBlank()) return null
+    return parseGitHubReleaseJson(rawJson) ?: parseCdnReleaseJson(rawJson)
+  }
+
+  /**
+   * Parses raw GitHub Release / CDN Markdown changelog into clean, emoji-free structured sections
+   * (新增 / 修复 / 优化 / 其他) with localized Chinese scope chips and zero static boilerplate.
+   */
+  fun parseReleaseNotes(rawChangelog: String): List<ReleaseNoteSection> {
+    if (rawChangelog.isBlank()) return emptyList()
+
+    val buckets = linkedMapOf<ReleaseNoteCategory, MutableList<ReleaseNoteItem>>(
+      ReleaseNoteCategory.ADDED to mutableListOf(),
+      ReleaseNoteCategory.FIXED to mutableListOf(),
+      ReleaseNoteCategory.IMPROVED to mutableListOf(),
+      ReleaseNoteCategory.OTHER to mutableListOf()
+    )
+
+    var currentCategory: ReleaseNoteCategory = ReleaseNoteCategory.ADDED
+    var sawAnyHeading = false
+
+    val stopHeadings = listOf("核心特性一览", "下载与校验", "安装包说明", "sha-256", "full changelog")
+
+    for (rawLine in rawChangelog.lineSequence()) {
+      val line = rawLine.trim()
+      if (line.isEmpty()) continue
+      if (line.startsWith("**Full Changelog**", ignoreCase = true) ||
+        line.startsWith("Full Changelog:", ignoreCase = true)
+      ) {
+        break
+      }
+
+      if (line.startsWith("#")) {
+        val cleanHeading = stripLeadingEmojisAndPunct(line.trimStart('#').trim())
+        val lower = cleanHeading.lowercase(Locale.ROOT)
+        if (stopHeadings.any { lower.contains(it) }) {
+          break
+        }
+        if (lower.startsWith("memevault") || lower == "本次更新内容") {
+          continue
+        }
+        sawAnyHeading = true
+        currentCategory = classifyHeading(lower)
+        continue
+      }
+
+      val bulletText = extractBulletBody(line)
+      if (bulletText != null) {
+        val parsed = parseReleaseItem(bulletText)
+        if (parsed != null) {
+          val targetCat = if (sawAnyHeading) currentCategory else inferCategoryFromText(parsed.description)
+          buckets.getValue(targetCat) += parsed
+        }
+      }
+    }
+
+    // Fallback when changelog was plain prose without markdown bullets
+    val nonEmpty = buckets.entries
+      .filter { it.value.isNotEmpty() }
+      .map { ReleaseNoteSection(category = it.key, items = it.value.toList()) }
+
+    if (nonEmpty.isNotEmpty()) return nonEmpty
+
+    val fallbackLines = rawChangelog.lineSequence()
+      .map { cleanMarkdownInline(stripLeadingEmojisAndPunct(it.trim())) }
+      .filter { it.isNotEmpty() && !it.startsWith("#") }
+      .take(6)
+      .map { ReleaseNoteItem(scopeLabel = null, description = it) }
+      .toList()
+
+    return if (fallbackLines.isNotEmpty()) {
+      listOf(ReleaseNoteSection(ReleaseNoteCategory.OTHER, fallbackLines))
+    } else {
+      emptyList()
+    }
+  }
+
+  fun formatReleaseSummary(sections: List<ReleaseNoteSection>): String {
+    if (sections.isEmpty()) return "点击查看新版本更新说明"
+    val parts = buildList {
+      sections.firstOrNull { it.category == ReleaseNoteCategory.ADDED }?.let {
+        add("新增 ${it.items.size} 项功能")
+      }
+      sections.firstOrNull { it.category == ReleaseNoteCategory.FIXED }?.let {
+        add("修复 ${it.items.size} 项问题")
+      }
+      sections.firstOrNull { it.category == ReleaseNoteCategory.IMPROVED }?.let {
+        add("优化 ${it.items.size} 项体验")
+      }
+      if (isEmpty()) {
+        val total = sections.sumOf { it.items.size }
+        add("包含 $total 项更新内容")
+      }
+    }
+    return parts.joinToString(" · ")
+  }
+
+  private fun classifyHeading(lowerHeading: String): ReleaseNoteCategory = when {
+    lowerHeading.contains("修复") || lowerHeading.contains("fix") || lowerHeading.contains("bug") ->
+      ReleaseNoteCategory.FIXED
+    lowerHeading.contains("性能") || lowerHeading.contains("优化") || lowerHeading.contains("perf") ||
+      lowerHeading.contains("重构") || lowerHeading.contains("refactor") ->
+      ReleaseNoteCategory.IMPROVED
+    lowerHeading.contains("新功能") || lowerHeading.contains("新增") || lowerHeading.contains("feat") ||
+      lowerHeading.contains("added") || lowerHeading.contains("收录") || lowerHeading.contains("registry") ||
+      lowerHeading.contains("破坏") || lowerHeading.contains("breaking") ->
+      ReleaseNoteCategory.ADDED
+    else -> ReleaseNoteCategory.OTHER
+  }
+
+  private fun inferCategoryFromText(desc: String): ReleaseNoteCategory {
+    val low = desc.lowercase(Locale.ROOT)
+    return when {
+      low.startsWith("修复") || low.startsWith("fix") -> ReleaseNoteCategory.FIXED
+      low.startsWith("优化") || low.startsWith("perf") -> ReleaseNoteCategory.IMPROVED
+      else -> ReleaseNoteCategory.ADDED
+    }
+  }
+
+  private fun extractBulletBody(trimmedLine: String): String? {
+    if (trimmedLine.startsWith("- ") || trimmedLine.startsWith("* ") || trimmedLine.startsWith("• ")) {
+      return trimmedLine.substring(2).trim()
+    }
+    val ordered = Regex("^\\d+[.)、]\\s+(.+)$").matchEntire(trimmedLine)
+    return ordered?.groupValues?.get(1)?.trim()
+  }
+
+  private fun parseReleaseItem(raw: String): ReleaseNoteItem? {
+    var body = stripLeadingEmojisAndPunct(raw)
+    // Strip trailing commit hash & PR number decorations like (`a1b2c3d`), (#12)
+    body = body
+      .replace(Regex("\\s*\\(`?[0-9a-f]{7,40}`?\\)\\s*$"), "")
+      .replace(Regex("\\s*\\(#\\d+\\)\\s*$"), "")
+      .replace(Regex("\\s*\\(`?[0-9a-f]{7,40}`?\\)\\s*$"), "")
+      .trim()
+
+    if (body.isEmpty()) return null
+
+    // Extract optional **scope**: description or scope: description
+    val boldScope = Regex("^\\*\\*([^*]{1,24})\\*\\*\\s*[:：]\\s*(.+)$").matchEntire(body)
+    val plainScope = if (boldScope == null) {
+      Regex("^([a-zA-Z0-9._/-]{2,18})\\s*[:：]\\s*(.+)$").matchEntire(body)
+    } else {
+      null
+    }
+
+    val rawScope = boldScope?.groupValues?.get(1) ?: plainScope?.groupValues?.get(1)
+    val rawDesc = boldScope?.groupValues?.get(2) ?: plainScope?.groupValues?.get(2) ?: body
+
+    val cleanDesc = cleanMarkdownInline(stripLeadingEmojisAndPunct(rawDesc))
+    if (cleanDesc.isEmpty()) return null
+
+    val localizedScope = rawScope?.trim()?.takeIf { it.isNotEmpty() }?.let(::localizeCommitScope)
+    return ReleaseNoteItem(scopeLabel = localizedScope, description = cleanDesc)
+  }
+
+  private fun localizeCommitScope(scope: String): String = when (scope.lowercase(Locale.ROOT)) {
+    "ui", "ux", "layout" -> "界面"
+    "search", "semantic" -> "搜索"
+    "ocr" -> "OCR"
+    "plaza", "registry" -> "广场"
+    "share", "sender", "drag" -> "分享"
+    "import", "shizuku" -> "导入"
+    "backup" -> "备份"
+    "update", "updater" -> "更新"
+    "perf" -> "性能"
+    "data", "db" -> "存储"
+    "docs", "repo", "config", "ci", "build", "chore" -> "工程"
+    else -> scope.take(10)
+  }
+
+  private fun cleanMarkdownInline(text: String): String = text
+    .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
+    .replace("**", "")
+    .replace("__", "")
+    .replace("`", "")
+    .replace(Regex("\\s+"), " ")
+    .trim()
+
+  /** Strips leading Unicode emojis, variation selectors, ZWJ, and stray decorative symbols. */
+  private fun stripLeadingEmojisAndPunct(text: String): String {
+    var i = 0
+    val len = text.length
+    while (i < len) {
+      val cp = text.codePointAt(i)
+      val charCount = Character.charCount(cp)
+      val type = Character.getType(cp)
+      val isDecorative = cp == 0xFE0F || cp == 0xFE0E || cp == 0x200D ||
+        Character.isWhitespace(cp) ||
+        type == Character.OTHER_SYMBOL.toInt() ||
+        type == Character.MODIFIER_SYMBOL.toInt() ||
+        (cp in 0x1F300..0x1FAFF) ||
+        (cp in 0x2600..0x27BF)
+      if (!isDecorative) break
+      i += charCount
+    }
+    return text.substring(i).trim()
   }
 
   @Suppress("DEPRECATION")

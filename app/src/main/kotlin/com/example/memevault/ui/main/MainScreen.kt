@@ -62,6 +62,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -70,6 +71,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -131,6 +133,7 @@ import com.example.memevault.data.GridContentMode
 import com.example.memevault.data.MemeItem
 import com.example.memevault.data.SortMode
 import com.example.memevault.data.UpdatePhase
+import com.example.memevault.engine.AppUpdateEngine
 import com.example.memevault.engine.ChatAppMediaImporter
 import com.example.memevault.engine.LocalThumbCache
 import com.example.memevault.engine.MemeBackupEngine
@@ -297,6 +300,7 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
       onOpenSimilar = { viewModel.openSimilarCleanup() },
       onOpenSettings = { viewModel.openSettings() },
       onOpenUpdateDialog = { viewModel.openUpdateDialog() },
+      onCompactWindowChanged = { viewModel.setCompactWindowMode(it) },
       onOpenNewCollection = { viewModel.setShowNewCollectionDialog(true) },
       onShareCollection = { col -> viewModel.shareCollectionAsZip(context, col) },
       onClearSelection = { viewModel.clearSelection() },
@@ -602,6 +606,7 @@ fun MainScreen(viewModel: MemeVaultViewModel) {
       onInstallNow = { viewModel.triggerApkInstall(context) },
       onOpenInBrowser = { viewModel.openReleasesInBrowser(context) },
       onIgnoreVersion = { viewModel.ignoreCurrentUpdate() },
+      onSnoozeUpdate = { viewModel.snoozeCurrentUpdate() },
       onDismiss = { viewModel.dismissUpdateDialog() }
     )
   }
@@ -623,6 +628,7 @@ private fun GalleryHomeScreen(
   onOpenSimilar: () -> Unit,
   onOpenSettings: () -> Unit,
   onOpenUpdateDialog: () -> Unit,
+  onCompactWindowChanged: (Boolean) -> Unit,
   onOpenNewCollection: () -> Unit,
   onShareCollection: (com.example.memevault.data.MemeCollection) -> Unit,
   onClearSelection: () -> Unit,
@@ -696,6 +702,9 @@ private fun GalleryHomeScreen(
   ) {
     // Detect ColorOS / Android floating-window or half split-screen dimensions for compact UX
     val isCompactWindow = maxWidth < 360.dp || maxHeight < 540.dp
+    LaunchedEffect(isCompactWindow) {
+      onCompactWindowChanged(isCompactWindow)
+    }
     val actionCircleSize = if (isCompactWindow) 32.dp else 38.dp
     val actionIconSize = if (isCompactWindow) 17.dp else 19.dp
     val gridColumns = if (isCompactWindow) 3 else 4
@@ -1002,6 +1011,93 @@ private fun GalleryHomeScreen(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.error)
                 )
+              }
+            }
+          }
+        }
+
+        val latestUpdate = state.updateState.latestRelease
+        if (state.showUpdateBadge && latestUpdate != null && !state.updateState.showDialog) {
+          val updateSummary = remember(latestUpdate.changelog) {
+            AppUpdateEngine.formatReleaseSummary(AppUpdateEngine.parseReleaseNotes(latestUpdate.changelog))
+          }
+          Surface(
+            onClick = onOpenUpdateDialog,
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(
+                horizontal = if (isCompactWindow) 10.dp else 14.dp,
+                vertical = if (isCompactWindow) 3.dp else 4.dp
+              )
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = if (isCompactWindow) 7.dp else 9.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                modifier = Modifier.weight(1f)
+              ) {
+                Surface(
+                  shape = CircleShape,
+                  color = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(if (isCompactWindow) 24.dp else 28.dp)
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                      Icons.Outlined.SystemUpdate,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.onPrimary,
+                      modifier = Modifier.size(if (isCompactWindow) 14.dp else 16.dp)
+                    )
+                  }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "发现新版本 ${latestUpdate.tagName}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  Text(
+                    text = updateSummary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.84f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+              }
+              Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+              ) {
+                Row(
+                  modifier = Modifier.padding(start = 9.dp, end = 5.dp, top = 4.dp, bottom = 4.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                  Text(
+                    text = "查看",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primaryContainer
+                  )
+                  Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(14.dp)
+                  )
+                }
               }
             }
           }

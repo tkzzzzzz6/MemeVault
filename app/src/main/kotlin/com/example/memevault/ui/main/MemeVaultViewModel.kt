@@ -188,6 +188,7 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   private val pendingViewerShareTargets = mutableListOf<DirectShareTarget>()
   private var activeRepoSyncJob: Job? = null
   private var activeUpdateDownloadJob: Job? = null
+  @Volatile private var suppressAutoUpdatePopup: Boolean = false
   private val semanticMatches = MutableStateFlow(SemanticQueryMatches())
 
   private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -215,12 +216,16 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
       withContext(Dispatchers.IO) {
         AppUpdateEngine.cleanupStaleApks(repo.appContext)
       }
-      delay(2_200L)
+      delay(1_400L)
       val autoEnabled = repo.preferences.settings.value.autoCheckUpdates
-      val lastChecked = repo.preferences.getLastUpdateCheckAt()
-      val elapsed = System.currentTimeMillis() - lastChecked
-      if (autoEnabled && (lastChecked <= 0L || elapsed >= AppUpdateEngine.AUTO_CHECK_COOLDOWN_MS)) {
-        checkForAppUpdate(manual = false)
+      if (autoEnabled) {
+        val lastChecked = repo.preferences.getLastUpdateCheckAt()
+        val elapsed = System.currentTimeMillis() - lastChecked
+        if (lastChecked <= 0L || elapsed >= AppUpdateEngine.AUTO_CHECK_COOLDOWN_MS) {
+          checkForAppUpdate(manual = false)
+        } else {
+          hydrateCachedUpdateIfNewer()
+        }
       }
       val regUpdatedAt = repo.preferences.getCachedRegistryUpdatedAt()
       if (regUpdatedAt <= 0L || (System.currentTimeMillis() - regUpdatedAt) >= 6L * 60L * 60L * 1000L) {
@@ -450,8 +455,15 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
     }
   }
 
+  fun setCompactWindowMode(isCompact: Boolean) {
+    if (isCompact) {
+      suppressAutoUpdatePopup = true
+    }
+  }
+
   fun openQuickSearch() {
     flushPendingShareUsage()
+    suppressAutoUpdatePopup = true
     controls.update {
       it.copy(
         destination = AppDestination.Gallery,
@@ -1092,9 +1104,13 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
         if (isNewer) {
           if (manual) {
             repo.preferences.setIgnoredUpdateTag(null)
+            repo.preferences.setSnoozedUpdate(null, 0L)
           }
           val ignoredTag = if (manual) null else repo.preferences.getIgnoredUpdateTag()
-          val shouldPopup = manual || ignoredTag != release.tagName
+          val snoozedTag = if (manual) null else repo.preferences.getSnoozedUpdateTag()
+          val snoozedUntil = if (manual) 0L else repo.preferences.getSnoozedUpdateUntilMs()
+          val isSnoozed = snoozedTag == release.tagName && now < snoozedUntil
+          val shouldPopup = manual || (ignoredTag != release.tagName && !isSnoozed && !suppressAutoUpdatePopup)
           controls.update {
             it.copy(
               ignoredUpdateTag = ignoredTag,
@@ -1146,6 +1162,36 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
     }
   }
 
+  private fun hydrateCachedUpdateIfNewer() {
+    val cached = AppUpdateEngine.tryParseCachedRelease(repo.preferences.getCachedLatestReleaseJson()) ?: return
+    val isNewer = AppUpdateEngine.isRemoteNewer(
+      currentVersionName = installedVersion.versionName,
+      currentVersionCode = installedVersion.versionCode,
+      remoteTagOrVersion = cached.tagName,
+      remoteVersionCode = cached.versionCode
+    )
+    if (!isNewer) return
+    val now = System.currentTimeMillis()
+    val ignoredTag = repo.preferences.getIgnoredUpdateTag()
+    val snoozedTag = repo.preferences.getSnoozedUpdateTag()
+    val snoozedUntil = repo.preferences.getSnoozedUpdateUntilMs()
+    val isSnoozed = snoozedTag == cached.tagName && now < snoozedUntil
+    val shouldPopup = ignoredTag != cached.tagName && !isSnoozed && !suppressAutoUpdatePopup
+    controls.update {
+      it.copy(
+        ignoredUpdateTag = ignoredTag,
+        updateState = it.updateState.copy(
+          phase = UpdatePhase.UPDATE_AVAILABLE,
+          latestRelease = cached,
+          hasNewerRelease = true,
+          statusDetail = "来源：${cached.sourceLabel}",
+          errorMessage = null,
+          showDialog = shouldPopup
+        )
+      )
+    }
+  }
+
   fun openUpdateDialog() {
     val cur = controls.value.updateState
     if (cur.latestRelease != null && cur.hasNewerRelease) {
@@ -1156,6 +1202,16 @@ class MemeVaultViewModel(private val repo: MemeRepository) : ViewModel() {
   }
 
   fun dismissUpdateDialog() {
+    controls.update {
+      it.copy(updateState = it.updateState.copy(showDialog = false, awaitingMeteredConfirm = false))
+    }
+  }
+
+  fun snoozeCurrentUpdate() {
+    val tag = controls.value.updateState.latestRelease?.tagName
+    if (!tag.isNullOrBlank()) {
+      repo.preferences.setSnoozedUpdate(tag, System.currentTimeMillis() + AppUpdateEngine.UPDATE_SNOOZE_MS)
+    }
     controls.update {
       it.copy(updateState = it.updateState.copy(showDialog = false, awaitingMeteredConfirm = false))
     }

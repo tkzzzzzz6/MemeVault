@@ -118,12 +118,12 @@ def build_changelog_markdown(
 
     blocks: list[str] = []
     ordered = [
-        ("breaking", "#### 💥 破坏性变更 Breaking Changes"),
-        ("feat", "#### ✨ 新功能 Features"),
-        ("registry", "#### 📦 表情包广场收录 Registry"),
-        ("perf", "#### ⚡ 性能优化 Performance"),
-        ("fix", "#### 🐛 问题修复 Bug Fixes"),
-        ("other", "#### 🛠️ 工程化与文档 Docs, CI & Chore"),
+        ("breaking", "#### 破坏性变更 Breaking Changes"),
+        ("feat", "#### 新增功能 Features"),
+        ("registry", "#### 表情包广场收录 Registry"),
+        ("perf", "#### 性能优化 Performance"),
+        ("fix", "#### 问题修复 Bug Fixes"),
+        ("other", "#### 工程化与文档 Docs, CI & Chore"),
     ]
     for key, title in ordered:
         items = sections[key]

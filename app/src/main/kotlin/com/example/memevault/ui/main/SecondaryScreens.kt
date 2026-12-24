@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -83,6 +84,8 @@ import com.example.memevault.data.GridContentMode
 import com.example.memevault.data.M3PaletteSeed
 import com.example.memevault.data.MemeCollection
 import com.example.memevault.data.MemeItem
+import com.example.memevault.data.ReleaseNoteCategory
+import com.example.memevault.data.ReleaseNoteSection
 import com.example.memevault.data.SemanticModelChannel
 import com.example.memevault.data.SemanticModelPhase
 import com.example.memevault.data.SimilarGroup
@@ -1060,7 +1063,7 @@ fun SettingsScreen(
         SegmentedCardItem(SegmentPosition.MIDDLE) {
           SettingsToggleItem(
             title = "启动时自动检查更新",
-            subtitle = "每日静默检查一次 GitHub 正式版（支持 ETag 零限流与 CDN 兜底），不阻塞启动",
+            subtitle = "冷启动静默检查 GitHub 正式版（ETag 零限流），发现新版自动展示分类更新公告",
             checked = settings.autoCheckUpdates,
             onCheckedChange = onAutoCheckUpdatesChange
           )
@@ -1421,58 +1424,90 @@ fun AppUpdateDialog(
   onInstallNow: () -> Unit,
   onOpenInBrowser: () -> Unit,
   onIgnoreVersion: () -> Unit,
+  onSnoozeUpdate: () -> Unit,
   onDismiss: () -> Unit
 ) {
   val release = updateState.latestRelease ?: return
   val phase = updateState.phase
   val isBusy = phase == UpdatePhase.DOWNLOADING || phase == UpdatePhase.VERIFYING
   val abiTag = remember(release.apkName) { AppUpdateEngine.detectAbiFromApkName(release.apkName) }
+  val noteSections = remember(release.changelog) { AppUpdateEngine.parseReleaseNotes(release.changelog) }
+  val publishedDate = remember(release.publishedAt) { AppUpdateEngine.formatPublishedDate(release.publishedAt) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    shape = RoundedCornerShape(26.dp),
+    shape = RoundedCornerShape(28.dp),
     title = {
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
+          modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
+          horizontalArrangement = Arrangement.SpaceBetween
         ) {
-          Icon(
-            Icons.Outlined.SystemUpdate,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp)
-          )
-          Text("发现新版本", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f)
+          ) {
+            Surface(
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.primaryContainer,
+              modifier = Modifier.size(36.dp)
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  Icons.Outlined.SystemUpdate,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                  modifier = Modifier.size(20.dp)
+                )
+              }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+              Text("发现新版本", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+              val sub = buildList {
+                if (publishedDate.isNotEmpty()) add(publishedDate)
+                add("官方正式版")
+              }.joinToString(" · ")
+              Text(
+                text = sub,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+          Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+            Text(
+              text = release.tagName,
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+          }
         }
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-          Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+          Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
             Text(
               text = "${updateState.currentVersion.displayVersion} → ${release.tagName}",
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.onPrimaryContainer,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Medium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
             )
           }
-          if (release.apkSizeBytes > 0L) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-              Text(
-                text = AppUpdateEngine.formatBytes(release.apkSizeBytes),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-              )
-            }
-          }
-          if (abiTag == "arm64-v8a") {
+          if (abiTag == "arm64-v8a" || release.apkSizeBytes > 0L) {
+            val sizeLabel = buildList {
+              if (abiTag == "arm64-v8a") add("arm64 精简包")
+              if (release.apkSizeBytes > 0L) add(AppUpdateEngine.formatBytes(release.apkSizeBytes))
+            }.joinToString(" · ")
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
               Text(
-                text = "arm64 精简包",
+                text = sizeLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
@@ -1492,25 +1527,37 @@ fun AppUpdateDialog(
     },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Scrollable release changelog
-        Surface(
-          shape = RoundedCornerShape(16.dp),
-          color = MaterialTheme.colorScheme.surfaceContainerLow,
-          modifier = Modifier.fillMaxWidth()
+        // Style 1: Structured Emoji-Free Release Notes (Semantic Tonal Pill + Segmented Cards + Ordered List)
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 260.dp)
+            .verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-          Column(
-            modifier = Modifier
-              .fillMaxWidth()
-              .heightIn(max = 210.dp)
-              .verticalScroll(rememberScrollState())
-              .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-          ) {
-            Text(
-              text = release.changelog,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurface
-            )
+          if (noteSections.isEmpty()) {
+            Surface(
+              shape = RoundedCornerShape(16.dp),
+              color = MaterialTheme.colorScheme.surfaceContainerLow,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Text(
+                text = "包含体验优化与常规问题修复。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(12.dp)
+              )
+            }
+          } else {
+            noteSections.forEachIndexed { secIdx, section ->
+              val segShape = when {
+                noteSections.size == 1 -> RoundedCornerShape(18.dp)
+                secIdx == 0 -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                secIdx == noteSections.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+                else -> RoundedCornerShape(6.dp)
+              }
+              ReleaseNoteSectionCard(section = section, shape = segShape)
+            }
           }
         }
 
@@ -1740,10 +1787,123 @@ fun AppUpdateDialog(
           Row {
             TextButton(onClick = onIgnoreVersion) { Text("忽略此版") }
             TextButton(onClick = onOpenInBrowser) { Text("浏览器") }
-            TextButton(onClick = onDismiss) { Text("稍后") }
+            TextButton(onClick = onSnoozeUpdate) { Text("稍后再说") }
           }
         }
       }
     }
   )
+}
+
+@Composable
+private fun ReleaseNoteSectionCard(
+  section: ReleaseNoteSection,
+  shape: RoundedCornerShape
+) {
+  val (badgeBg, badgeFg, numberTint) = when (section.category) {
+    ReleaseNoteCategory.ADDED -> Triple(
+      MaterialTheme.colorScheme.primaryContainer,
+      MaterialTheme.colorScheme.onPrimaryContainer,
+      MaterialTheme.colorScheme.primary
+    )
+    ReleaseNoteCategory.FIXED -> Triple(
+      MaterialTheme.colorScheme.errorContainer,
+      MaterialTheme.colorScheme.onErrorContainer,
+      MaterialTheme.colorScheme.error
+    )
+    ReleaseNoteCategory.IMPROVED -> Triple(
+      MaterialTheme.colorScheme.secondaryContainer,
+      MaterialTheme.colorScheme.onSecondaryContainer,
+      MaterialTheme.colorScheme.secondary
+    )
+    ReleaseNoteCategory.OTHER -> Triple(
+      MaterialTheme.colorScheme.surfaceContainerHighest,
+      MaterialTheme.colorScheme.onSurfaceVariant,
+      MaterialTheme.colorScheme.onSurfaceVariant
+    )
+  }
+
+  Surface(
+    shape = shape,
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Surface(shape = CircleShape, color = badgeBg) {
+          Text(
+            text = section.category.badgeLabel,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = badgeFg,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.5.dp)
+          )
+        }
+        Text(
+          text = "${section.items.size} 项",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        section.items.forEachIndexed { idx, item ->
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Text(
+              text = "${idx + 1}.",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = numberTint,
+              modifier = Modifier
+                .widthIn(min = 18.dp)
+                .padding(top = 1.dp)
+            )
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+              Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+              ) {
+                if (!item.scopeLabel.isNullOrBlank()) {
+                  Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest
+                  ) {
+                    Text(
+                      text = item.scopeLabel,
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.Medium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                  }
+                }
+                Text(
+                  text = item.description,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.weight(1f)
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 }
