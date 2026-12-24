@@ -87,6 +87,11 @@ android {
     shaders = false
   }
 
+  androidResources {
+    // Keep ML Kit bundled Chinese OCR models uncompressed so native AssetManager/mmap loads reliably
+    noCompress += listOf("tflite", "fb", "pb", "binarypb", "bincfg", "conv_model", "lstm_model")
+  }
+
   packaging {
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
