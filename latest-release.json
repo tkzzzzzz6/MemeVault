@@ -1,32 +1,32 @@
 {
-  "tag": "v1.2.0",
-  "versionName": "1.2.0",
-  "versionCode": 10200,
-  "title": "MemeVault v1.2.0",
-  "changelog": "#### ✨ 新功能 Features\n- **search**: add on-demand offline Chinese-CLIP ONNX semantic image search (#6) (`d8f7c4a`)\n- **plaza**: add new pack notifications and single-collection zip sharing (#5) (`9cdce5d`)\n- **ui**: add Quick Settings tile, app shortcuts, and compact window layout (#4) (`dd74431`)\n\n#### 🐛 问题修复 Bug Fixes\n- **ui**: migrate gallery search bar to synchronous TextFieldState to keep cursor at end (#12) (`6b58865`)\n- **ui**: fix double IME offset and dock search bar above keyboard (#10) (`2cf158d`)\n- **ocr**: preserve ML Kit bundled OCR under R8 and auto-recover failed scans (#8) (`ce078f6`)\n- **share**: use native View.startDragAndDrop with floating meme shadow (`8b63348`)\n\n#### 🛠️ 工程化与文档 Docs, CI & Chore\n- **repo**: add AGENTS.md, CONTRIBUTING.md, and GitHub templates (`47e751e`)\n\n**Full Changelog**: https://github.com/tkzzzzzz6/MemeVault/compare/v1.1.0...v1.2.0",
-  "apkName": "MemeVault-v1.2.0-universal-release.apk",
-  "apkSizeBytes": 128917859,
-  "sha256": "ce724c5331eb9162333b75e364907b28bc9d406f9febb16e5670101fe2cc35df",
-  "apkDownloadUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.0/MemeVault-v1.2.0-universal-release.apk",
-  "sha256Url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.0/MemeVault-v1.2.0-universal-release.apk.sha256",
+  "tag": "v1.2.1",
+  "versionName": "1.2.1",
+  "versionCode": 10201,
+  "title": "MemeVault v1.2.1",
+  "changelog": "#### 新增功能 Features\n- **search**: add smart foreground and WorkManager background indexing (#18) (`7a17de9`)\n- **updater**: add emoji-free numbered update bulletin and smart cold-start checks (#14) (`c9c7b32`)\n\n#### 问题修复 Bug Fixes\n- **ui**: widen update bulletin dialog and enlarge typography for mobile readability (#16) (`c7a8a0c`)\n\n**Full Changelog**: https://github.com/tkzzzzzz6/MemeVault/compare/v1.2.0...v1.2.1",
+  "apkName": "MemeVault-v1.2.1-universal-release.apk",
+  "apkSizeBytes": 129203896,
+  "sha256": "cda3a2bccc44775dda631df01c1b74f9c3722b2383c3706fcc9edbbf3e1fdfd8",
+  "apkDownloadUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.1/MemeVault-v1.2.1-universal-release.apk",
+  "sha256Url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.1/MemeVault-v1.2.1-universal-release.apk.sha256",
   "apks": [
     {
       "abi": "arm64-v8a",
-      "apkName": "MemeVault-v1.2.0-arm64-v8a-release.apk",
-      "apkSizeBytes": 41926689,
-      "sha256": "28be10f6302e54a99948079b700c9ab093216a8fded42bbc9f3f4a0b6de41b61",
-      "apkDownloadUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.0/MemeVault-v1.2.0-arm64-v8a-release.apk",
-      "sha256Url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.0/MemeVault-v1.2.0-arm64-v8a-release.apk.sha256"
+      "apkName": "MemeVault-v1.2.1-arm64-v8a-release.apk",
+      "apkSizeBytes": 42212720,
+      "sha256": "da548c87e7e5df90a5be93aa7ed31e056841acd4f33678a172e2da3226fee75b",
+      "apkDownloadUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.1/MemeVault-v1.2.1-arm64-v8a-release.apk",
+      "sha256Url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.1/MemeVault-v1.2.1-arm64-v8a-release.apk.sha256"
     },
     {
       "abi": "universal",
-      "apkName": "MemeVault-v1.2.0-universal-release.apk",
-      "apkSizeBytes": 128917859,
-      "sha256": "ce724c5331eb9162333b75e364907b28bc9d406f9febb16e5670101fe2cc35df",
-      "apkDownloadUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.0/MemeVault-v1.2.0-universal-release.apk",
-      "sha256Url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.0/MemeVault-v1.2.0-universal-release.apk.sha256"
+      "apkName": "MemeVault-v1.2.1-universal-release.apk",
+      "apkSizeBytes": 129203896,
+      "sha256": "cda3a2bccc44775dda631df01c1b74f9c3722b2383c3706fcc9edbbf3e1fdfd8",
+      "apkDownloadUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.1/MemeVault-v1.2.1-universal-release.apk",
+      "sha256Url": "https://github.com/tkzzzzzz6/MemeVault/releases/download/v1.2.1/MemeVault-v1.2.1-universal-release.apk.sha256"
     }
   ],
-  "htmlUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/tag/v1.2.0",
-  "publishedAt": "2026-12-24T07:41:01Z"
+  "htmlUrl": "https://github.com/tkzzzzzz6/MemeVault/releases/tag/v1.2.1",
+  "publishedAt": "2026-12-24T08:40:23Z"
 }
