@@ -340,6 +340,23 @@ data class AppReleaseInfo(
   val sourceLabel: String = "GitHub Releases"
 )
 
+enum class ReleaseNoteCategory(val badgeLabel: String, val sectionTitle: String) {
+  ADDED("新增", "新增功能"),
+  FIXED("修复", "问题修复"),
+  IMPROVED("优化", "性能与优化"),
+  OTHER("其他", "文档与其他")
+}
+
+data class ReleaseNoteItem(
+  val scopeLabel: String?,
+  val description: String
+)
+
+data class ReleaseNoteSection(
+  val category: ReleaseNoteCategory,
+  val items: List<ReleaseNoteItem>
+)
+
 enum class UpdateDownloadChannel(val label: String) {
   DIRECT("GitHub 直连"),
   MIRROR_GHPROXY("国内镜像加速")

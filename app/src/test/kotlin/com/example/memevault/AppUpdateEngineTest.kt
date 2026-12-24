@@ -1,5 +1,6 @@
 package com.example.memevault
 
+import com.example.memevault.data.ReleaseNoteCategory
 import com.example.memevault.data.UpdateDownloadChannel
 import com.example.memevault.engine.AppUpdateEngine
 import java.io.File
@@ -229,5 +230,48 @@ class AppUpdateEngineTest {
     val cdnUniv = AppUpdateEngine.parseCdnReleaseJson(cdnJson, supportedAbis = listOf("x86_64"))
     assertEquals(shaUniv, cdnUniv!!.expectedSha256)
     assertEquals("MemeVault-v1.1.0-universal-release.apk", cdnUniv.apkName)
+  }
+
+  @Test
+  fun parseReleaseNotes_stripsEmojisBoilerplateAndLocalizesScopesCleanly() {
+    val raw = """
+      ## MemeVault v1.2.0
+
+      ### 本次更新内容
+
+      #### ✨ 新功能 Features
+      - **search**: add on-demand offline Chinese-CLIP semantic search (#6) (`d8f7c4a`)
+      - **plaza**: add new pack notifications and collection zip share (`9cdce5d`)
+
+      #### 🐛 问题修复 Bug Fixes
+      - **ocr**: preserve ML Kit bundled OCR under R8 (#8) (`ce078f6`)
+      - **ui**: fix double IME offset and cursor position (#12) (`6b58865`)
+
+      **Full Changelog**: https://github.com/tkzzzzzz6/MemeVault/compare/v1.1.0...v1.2.0
+
+      ### 核心特性一览
+      - **离线中文 OCR**：这段静态介绍不应出现在更新公告里
+    """.trimIndent()
+
+    val sections = AppUpdateEngine.parseReleaseNotes(raw)
+    assertEquals(2, sections.size)
+
+    val added = sections[0]
+    assertEquals(ReleaseNoteCategory.ADDED, added.category)
+    assertEquals(2, added.items.size)
+    assertEquals("搜索", added.items[0].scopeLabel)
+    assertEquals("add on-demand offline Chinese-CLIP semantic search", added.items[0].description)
+    assertEquals("广场", added.items[1].scopeLabel)
+    assertFalse(added.items[1].description.contains("9cdce5d"))
+
+    val fixed = sections[1]
+    assertEquals(ReleaseNoteCategory.FIXED, fixed.category)
+    assertEquals(2, fixed.items.size)
+    assertEquals("OCR", fixed.items[0].scopeLabel)
+    assertEquals("界面", fixed.items[1].scopeLabel)
+    assertFalse(fixed.items[1].description.contains("#12"))
+
+    assertEquals("新增 2 项功能 · 修复 2 项问题", AppUpdateEngine.formatReleaseSummary(sections))
+    assertEquals("2026-12-24", AppUpdateEngine.formatPublishedDate("2026-12-24T07:41:01Z"))
   }
 }

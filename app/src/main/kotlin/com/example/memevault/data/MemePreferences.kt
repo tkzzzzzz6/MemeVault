@@ -279,6 +279,22 @@ class MemePreferences(context: Context) {
     }.apply()
   }
 
+  fun getSnoozedUpdateTag(): String? = prefs.getString(KEY_UPDATE_SNOOZED_TAG, null)
+
+  fun getSnoozedUpdateUntilMs(): Long = prefs.getLong(KEY_UPDATE_SNOOZED_UNTIL, 0L)
+
+  fun setSnoozedUpdate(tag: String?, untilMs: Long) {
+    prefs.edit().apply {
+      if (tag.isNullOrBlank() || untilMs <= 0L) {
+        remove(KEY_UPDATE_SNOOZED_TAG)
+        remove(KEY_UPDATE_SNOOZED_UNTIL)
+      } else {
+        putString(KEY_UPDATE_SNOOZED_TAG, tag)
+        putLong(KEY_UPDATE_SNOOZED_UNTIL, untilMs)
+      }
+    }.apply()
+  }
+
   fun seedSeenPlazaPacksIfNeeded(packIds: Collection<String>) {
     if (_seenPlazaInitialized.value || packIds.isEmpty()) return
     val clean = packIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
@@ -334,6 +350,8 @@ class MemePreferences(context: Context) {
     private const val KEY_UPDATE_ETAG = "update_release_etag_v1"
     private const val KEY_UPDATE_CACHED_JSON = "update_cached_release_json_v1"
     private const val KEY_UPDATE_IGNORED_TAG = "update_ignored_tag_v1"
+    private const val KEY_UPDATE_SNOOZED_TAG = "update_snoozed_tag_v1"
+    private const val KEY_UPDATE_SNOOZED_UNTIL = "update_snoozed_until_v1"
     private const val KEY_SEEN_PLAZA_PACK_IDS = "seen_plaza_pack_ids_v1"
     private const val KEY_SEEN_PLAZA_INIT = "seen_plaza_pack_ids_init_v1"
     private const val KEY_SEMANTIC_CHANNEL = "semantic_model_channel_v1"
